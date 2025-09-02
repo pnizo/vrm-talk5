@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:github.com)",
+      "Bash(npm install)",
+      "Bash(npm run dev:*)",
+      "Read(/mnt/c/Users/brill/OneDrive/ドキュメント/dev/work/vrm-talk4/output/vrm-talk4-scenario-2025-08-30T23-34-38/**)",
+      "Read(/mnt/c/Users/brill/OneDrive/ドキュメント/dev/work/vrm-talk4/output/vrm-talk4-scenario-2025-08-30T23-34-38/**)",
+      "Read(/mnt/c/Users/brill/OneDrive/ドキュメント/dev/work/vrm-talk4/output/vrm-talk4-scenario-2025-08-30T23-34-38/**)",
+      "Read(/mnt/c/Users/brill/OneDrive/ドキュメント/dev/work/vrm-talk4/output/vrm-talk4-scenario-2025-08-30T23-34-38/audio/**)",
+      "Read(/mnt/c/Users/brill/OneDrive/ドキュメント/dev/work/vrm-talk4/output/vrm-talk4-scenario-2025-08-30T23-34-38/**)",
+      "Bash(npm run check:*)",
+      "Bash(node:*)",
+      "Bash(curl:*)",
+      "Bash(sed:*)",
+      "Bash(convert:*)",
+      "Bash(git init:*)",
+      "Bash(git add:*)",
+      "Bash(git branch:*)",
+      "Bash(git push:*)",
+      "Bash(git pull:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

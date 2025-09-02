@@ -8,7 +8,7 @@ export class MediaDisplaySystem {
         this.initialSettings = initialSettings;
         
         // Base position (center point, slightly above center, in front of background)
-        this.basePosition = new THREE.Vector3(0, 1.0, -5.95);
+        this.basePosition = new THREE.Vector3(0, 1.0, -8.95);
         
         // Media containers
         this.textDisplays = new Map(); // Max 3 text displays
@@ -61,16 +61,29 @@ export class MediaDisplaySystem {
             border_width: 2
         };
         
+        console.log('Available font types:', this.initialSettings ? Object.keys(this.initialSettings.font_types || {}) : 'No initial settings');
+        console.log('Looking for font type:', fontType);
+        
         if (this.initialSettings && this.initialSettings.font_types && this.initialSettings.font_types[fontType]) {
             fontSettings = { ...fontSettings, ...this.initialSettings.font_types[fontType] };
+            console.log('Found font type settings:', this.initialSettings.font_types[fontType]);
+        } else {
+            console.warn('Font type not found, using default settings');
         }
         
         console.log('Font settings for type:', fontType, fontSettings);
+        console.log('Font size extracted:', fontSettings.size, 'Expected scale:', fontSettings.size / 48);
         
         // Process text for escape sequences (same as telop system)
         const processedText = this.processText(text);
         
-        const textId = `text_${++this.textCounter}`;
+        // Extract text ID from options if provided, otherwise use counter
+        let textId;
+        if (options.textId) {
+            textId = options.textId;
+        } else {
+            textId = `text_${++this.textCounter}`;
+        }
         
         // Create canvas for text texture
         const canvas = document.createElement('canvas');
@@ -153,14 +166,20 @@ export class MediaDisplaySystem {
             alphaTest: 0.001
         });
         
-        // Create plane geometry - scale based on font size
+        // Create plane geometry - maintain consistent pixel density
         const aspectRatio = canvas.width / canvas.height;
-        // Scale plane size based on font size (bigger fonts = bigger planes)
-        const fontSizeScale = fontSettings.size / 48; // Base size 48px
-        const planeWidth = 2 * fontSizeScale; // Scale width based on font size
-        const planeHeight = planeWidth / aspectRatio;
         
-        console.log('Plane dimensions:', planeWidth, 'x', planeHeight, 'scale:', fontSizeScale);
+        // Target consistent pixel density regardless of text content
+        const targetPixelsPerUnit = 100; // Fixed pixel density
+        
+        // Calculate plane dimensions based on canvas size and target density
+        const planeWidth = canvas.width / targetPixelsPerUnit;
+        const planeHeight = canvas.height / targetPixelsPerUnit;
+        
+        console.log('Plane dimensions:', planeWidth, 'x', planeHeight, 'targetDensity:', targetPixelsPerUnit, 'fontSize:', fontSettings.size);
+        console.log('Canvas to plane ratio - Width:', canvas.width / planeWidth, 'Height:', canvas.height / planeHeight);
+        console.log('Text content length:', processedText.length, 'lines:', lines.length);
+        console.log('Pixel density (pixels per 3D unit):', canvas.width / planeWidth, 'x', canvas.height / planeHeight);
         
         const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
         const mesh = new THREE.Mesh(geometry, material);
@@ -169,6 +188,9 @@ export class MediaDisplaySystem {
         mesh.position.copy(this.basePosition);
         mesh.position.x += offsetX;
         mesh.position.y += offsetY;
+        
+        console.log('Final position:', mesh.position.x, mesh.position.y, mesh.position.z);
+        console.log('Offset applied - X:', offsetX, 'Y:', offsetY);
         
         // Add to scene
         this.scene.add(mesh);

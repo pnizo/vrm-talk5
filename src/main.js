@@ -893,8 +893,8 @@ class VRMTalkSystem {
                 row[header] = fields[index].trim();
             });
             
-            // Handle target inheritance for talk command
-            if (row.command === 'talk' && row.target === '') {
+            // Handle target inheritance for talk and talk_nowait commands
+            if ((row.command === 'talk' || row.command === 'talk_nowait') && row.target === '') {
                 row.target = currentTarget;
             } else if (row.target) {
                 currentTarget = row.target;
@@ -931,6 +931,20 @@ class VRMTalkSystem {
                     } else {
                         scene.pause_after = this.initialSettings?.settings?.animation?.default_pause || 1.0;
                     }
+                    break;
+                    
+                case 'talk_nowait':
+                    if (row.target) scene.speaker = row.target;
+                    if (row.text) {
+                        // Handle escaped newlines and backslashes
+                        scene.text = row.text.replace(/\\n/g, '\n');
+                    }
+                    if (row.animation) scene.animation = row.animation;
+                    if (row.expression) scene.expression = row.expression;
+                    if (row.font_type) scene.font_type = row.font_type;
+                    
+                    // Handle pause_after for timing-based transitions
+                    scene.pause_after = row.pause_after ? parseFloat(row.pause_after) : 0;
                     break;
                     
                 case 'camera':
@@ -2146,11 +2160,12 @@ class VRMTalkSystem {
         }
         
         // Start animation and voice synthesis in parallel
-        const promises = [];
+        const animationPromises = [];
+        const voicePromises = [];
         
         // Play animation if specified
         if (scene.animation) {
-            promises.push(this.playSceneAnimation(scene));
+            animationPromises.push(this.playSceneAnimation(scene));
         }
         
         // Set facial expression if specified
@@ -2172,25 +2187,40 @@ class VRMTalkSystem {
         if (scene.text) {
             if (isRecording) {
                 // Recording mode: handle audio buffer storage and timing
-                promises.push(this.handleVoiceForRecording(scene.text, speakerId, speed, scene.speaker, sceneNumber, recordingStartTime));
+                voicePromises.push(this.handleVoiceForRecording(scene.text, speakerId, speed, scene.speaker, sceneNumber, recordingStartTime));
             } else {
                 // Normal playback mode: use lip-sync
-                promises.push(this.playVoiceWithLipSync(scene.text, speakerId, speed, scene.speaker));
+                voicePromises.push(this.playVoiceWithLipSync(scene.text, speakerId, speed, scene.speaker));
             }
         }
         
-        // Wait for both animation and voice to complete
-        await Promise.all(promises);
-        
-        // Hide telop after scene completion
-        if (scene.text && this.telopSystem) {
-            this.telopSystem.hideTelop();
-        }
-        
-        // Additional pause after scene
-        const additionalPause = scene.pause_after || 0;
-        if (additionalPause > 0) {
-            await this.wait(additionalPause);
+        // Handle waiting based on command type
+        if (scene.command === 'talk_nowait') {
+            // For talk_nowait, start voice and animation in parallel but only wait for animation
+            Promise.all(voicePromises); // Start voice but don't await
+            await Promise.all(animationPromises);
+            
+            // For talk_nowait, pause_after is used for timing-based transitions
+            if (scene.pause_after > 0) {
+                await this.wait(scene.pause_after);
+            }
+            
+            // For talk_nowait, telop will remain visible for concurrent speech
+            // It will be managed by the next scene or manual clearing
+        } else {
+            // For regular talk, wait for both animation and voice to complete
+            await Promise.all([...animationPromises, ...voicePromises]);
+            
+            // Hide telop after scene completion (only for regular talk)
+            if (scene.text && this.telopSystem) {
+                this.telopSystem.hideTelopForCharacter(scene.speaker);
+            }
+            
+            // Additional pause after scene
+            const additionalPause = scene.pause_after || 0;
+            if (additionalPause > 0) {
+                await this.wait(additionalPause);
+            }
         }
     }
 
@@ -2411,7 +2441,8 @@ class VRMTalkSystem {
                     const options = {
                         fontType: font_type || 'a',
                         offsetX: offset_x || 0,
-                        offsetY: offset_y || 0
+                        offsetY: offset_y || 0,
+                        textId: media_type // Use the CSV media_type as textId
                     };
                     
                     const textId = this.mediaDisplaySystem.addTextDisplay(content, options);

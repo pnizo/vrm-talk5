@@ -13,42 +13,35 @@ export class TelopSystem {
         this.defaultFontTypes = {};
         this.fontTypes = {};
         this.scenarioData = null;
-        this.isVisible = false;
-        this.fadeTimeout = null;
         
-        // Three.js telop rendering
-        this.telopMesh = null;
-        this.telopTexture = null;
-        this.telopCanvas = null;
-        this.telopCtx = null;
-        this.currentText = '';
-        this.currentCharacterId = null;
-        this.telopOpacity = 0;
-        this.targetOpacity = 0;
+        // Multiple telops management
+        this.activeTelops = new Map(); // Map of characterId -> telop data
         this.fadeSpeed = 0.05;
         
         // Video resolution for positioning
         this.videoWidth = 1920;
         this.videoHeight = 1080;
         
-        this.createTelopMesh();
+        // Initialize telop group for multiple telops
+        this.telopGroup = new THREE.Group();
+        this.scene.add(this.telopGroup);
         this.loadGoogleFonts();
     }
 
-    createTelopMesh() {
+    createTelopMesh(characterId) {
         // Create canvas for telop texture
-        this.telopCanvas = document.createElement('canvas');
-        this.telopCanvas.width = this.videoWidth;
-        this.telopCanvas.height = this.videoHeight;
-        this.telopCtx = this.telopCanvas.getContext('2d');
+        const canvas = document.createElement('canvas');
+        canvas.width = this.videoWidth;
+        canvas.height = this.videoHeight;
+        const ctx = canvas.getContext('2d');
         
         // Create texture from canvas
-        this.telopTexture = new THREE.CanvasTexture(this.telopCanvas);
-        this.telopTexture.needsUpdate = true;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.needsUpdate = true;
         
         // Create material with proper settings for overlay
         const material = new THREE.MeshBasicMaterial({
-            map: this.telopTexture,
+            map: texture,
             transparent: true,
             alphaTest: 0.01,
             depthWrite: false,
@@ -66,14 +59,25 @@ export class TelopSystem {
         const geometry = new THREE.PlaneGeometry(width, height);
         
         // Create mesh
-        this.telopMesh = new THREE.Mesh(geometry, material);
-        this.telopMesh.renderOrder = 999; // Render last
-        this.telopMesh.visible = false;
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.renderOrder = 999; // Render last
+        mesh.visible = false;
         
-        // Create a group that will follow the camera
-        this.telopGroup = new THREE.Group();
-        this.telopGroup.add(this.telopMesh);
-        this.scene.add(this.telopGroup);
+        // Add to telop group
+        this.telopGroup.add(mesh);
+        
+        return {
+            mesh: mesh,
+            texture: texture,
+            canvas: canvas,
+            ctx: ctx,
+            text: '',
+            textLines: [],
+            opacity: 0,
+            targetOpacity: 0,
+            isVisible: false,
+            fadeTimeout: null
+        };
     }
 
     async loadGoogleFonts() {
@@ -165,74 +169,85 @@ export class TelopSystem {
     }
 
     showTelop(text, characterId, duration = 3000) {
-        if (!this.telopCanvas || !this.telopCtx || !this.telopMesh) return;
+        // Get or create telop for this character
+        let telop = this.activeTelops.get(characterId);
+        if (!telop) {
+            telop = this.createTelopMesh(characterId);
+            this.activeTelops.set(characterId, telop);
+        }
         
-        // Clear any existing fade timeout
-        if (this.fadeTimeout) {
-            clearTimeout(this.fadeTimeout);
-            this.fadeTimeout = null;
+        // Clear any existing fade timeout for this character
+        if (telop.fadeTimeout) {
+            clearTimeout(telop.fadeTimeout);
+            telop.fadeTimeout = null;
         }
         
         // Process text for escape sequences and line breaks
-        this.currentTextLines = this.processText(text);
-        this.currentText = text; // Keep original for logging
-        this.currentCharacterId = characterId;
-        this.targetOpacity = 1;
-        this.isVisible = true;
+        telop.textLines = this.processText(text);
+        telop.text = text; // Keep original for logging
+        telop.targetOpacity = 1;
+        telop.isVisible = true;
         
         // Show the telop mesh
-        this.telopMesh.visible = true;
+        telop.mesh.visible = true;
         
         console.log(`Telop shown for ${characterId}: "${text}"`);
         
         // Auto-hide after duration if specified
         if (duration > 0) {
-            this.fadeTimeout = setTimeout(() => {
-                this.hideTelop();
+            telop.fadeTimeout = setTimeout(() => {
+                this.hideTelopForCharacter(characterId);
             }, duration);
         }
     }
 
     hideTelop() {
-        if (!this.isVisible) return;
+        // Hide all active telops
+        for (const [characterId, telop] of this.activeTelops) {
+            this.hideTelopForCharacter(characterId);
+        }
+    }
+    
+    hideTelopForCharacter(characterId) {
+        const telop = this.activeTelops.get(characterId);
+        if (!telop || !telop.isVisible) return;
         
         // Clear timeout
-        if (this.fadeTimeout) {
-            clearTimeout(this.fadeTimeout);
-            this.fadeTimeout = null;
+        if (telop.fadeTimeout) {
+            clearTimeout(telop.fadeTimeout);
+            telop.fadeTimeout = null;
         }
         
         // Start fade out
-        this.targetOpacity = 0;
-        this.isVisible = false;
+        telop.targetOpacity = 0;
+        telop.isVisible = false;
         
-        console.log('Telop hidden');
+        console.log(`Telop hidden for ${characterId}`);
     }
 
     clearTelop() {
-        this.hideTelop();
-        this.currentText = '';
-        this.currentTextLines = [];
-        this.currentCharacterId = null;
-        this.telopOpacity = 0;
-        this.targetOpacity = 0;
-        
-        // Hide mesh and clear canvas
-        if (this.telopMesh) {
-            this.telopMesh.visible = false;
-        }
-        if (this.telopCtx) {
-            this.telopCtx.clearRect(0, 0, this.telopCanvas.width, this.telopCanvas.height);
-        }
-        if (this.telopTexture) {
-            this.telopTexture.needsUpdate = true;
+        // Clear all active telops
+        for (const [characterId, telop] of this.activeTelops) {
+            if (telop.fadeTimeout) {
+                clearTimeout(telop.fadeTimeout);
+                telop.fadeTimeout = null;
+            }
+            
+            telop.text = '';
+            telop.textLines = [];
+            telop.opacity = 0;
+            telop.targetOpacity = 0;
+            telop.isVisible = false;
+            
+            // Hide mesh and clear canvas
+            telop.mesh.visible = false;
+            telop.ctx.clearRect(0, 0, telop.canvas.width, telop.canvas.height);
+            telop.texture.needsUpdate = true;
         }
     }
 
     // Update telop animation and rendering
     update() {
-        if (!this.telopCanvas || !this.telopCtx || !this.telopMesh) return;
-        
         // Update camera following
         if (this.telopGroup && this.camera) {
             // Position the telop group in front of camera
@@ -245,32 +260,35 @@ export class TelopSystem {
             this.telopGroup.position.add(forward);
         }
         
-        // Update opacity animation
-        if (Math.abs(this.telopOpacity - this.targetOpacity) > 0.01) {
-            if (this.telopOpacity < this.targetOpacity) {
-                this.telopOpacity = Math.min(this.telopOpacity + this.fadeSpeed, this.targetOpacity);
-            } else {
-                this.telopOpacity = Math.max(this.telopOpacity - this.fadeSpeed, this.targetOpacity);
+        // Update each active telop
+        for (const [characterId, telop] of this.activeTelops) {
+            // Update opacity animation
+            if (Math.abs(telop.opacity - telop.targetOpacity) > 0.01) {
+                if (telop.opacity < telop.targetOpacity) {
+                    telop.opacity = Math.min(telop.opacity + this.fadeSpeed, telop.targetOpacity);
+                } else {
+                    telop.opacity = Math.max(telop.opacity - this.fadeSpeed, telop.targetOpacity);
+                }
             }
-        }
-        
-        // Hide mesh when fully faded out
-        if (this.telopOpacity <= 0) {
-            this.telopMesh.visible = false;
-        }
-        
-        // Update mesh material opacity
-        if (this.telopMesh.material) {
-            this.telopMesh.material.opacity = this.telopOpacity;
-        }
-        
-        // Clear canvas
-        this.telopCtx.clearRect(0, 0, this.telopCanvas.width, this.telopCanvas.height);
-        
-        // Render telop if visible
-        if (this.telopOpacity > 0 && this.currentTextLines && this.currentTextLines.length > 0 && this.currentCharacterId) {
-            this.renderTelop();
-            this.telopTexture.needsUpdate = true;
+            
+            // Hide mesh when fully faded out
+            if (telop.opacity <= 0) {
+                telop.mesh.visible = false;
+            }
+            
+            // Update mesh material opacity
+            if (telop.mesh.material) {
+                telop.mesh.material.opacity = telop.opacity;
+            }
+            
+            // Clear canvas
+            telop.ctx.clearRect(0, 0, telop.canvas.width, telop.canvas.height);
+            
+            // Render telop if visible
+            if (telop.opacity > 0 && telop.textLines && telop.textLines.length > 0) {
+                this.renderTelopForCharacter(characterId, telop);
+                telop.texture.needsUpdate = true;
+            }
         }
     }
 
@@ -349,14 +367,14 @@ export class TelopSystem {
         return { x: constrainedX, y: constrainedY };
     }
 
-    renderTelop() {
-        if (!this.telopCtx || !this.currentTextLines || this.currentTextLines.length === 0 || !this.currentCharacterId) return;
+    renderTelopForCharacter(characterId, telop) {
+        if (!telop.ctx || !telop.textLines || telop.textLines.length === 0) return;
         
-        const ctx = this.telopCtx;
-        const canvas = this.telopCanvas;
+        const ctx = telop.ctx;
+        const canvas = telop.canvas;
         
         // Get font settings for current character
-        const fontSettings = this.getFontSettings(this.currentCharacterId);
+        const fontSettings = this.getFontSettings(characterId);
         
         // Set font for measurement
         ctx.font = `${fontSettings.style} ${fontSettings.size}px "${fontSettings.family}"`;
@@ -365,20 +383,23 @@ export class TelopSystem {
         
         // Measure all lines to get maximum width
         let maxTextWidth = 0;
-        this.currentTextLines.forEach(line => {
+        telop.textLines.forEach(line => {
             const metrics = ctx.measureText(line);
             maxTextWidth = Math.max(maxTextWidth, metrics.width);
         });
         
         const textHeight = fontSettings.size;
         const lineSpacing = textHeight * 0.2; // 20% spacing between lines
-        const lineCount = this.currentTextLines.length;
+        const lineCount = telop.textLines.length;
         
         // Get projected character position
-        const projectedPosition = this.getProjectedCharacterPosition(this.currentCharacterId);
+        const projectedPosition = this.getProjectedCharacterPosition(characterId);
+        
+        // Apply position adjustment for multiple telops
+        const adjustedPosition = this.adjustPositionForMultipleTelops(projectedPosition, characterId);
         
         // Apply margin constraints
-        const constrainedPosition = this.constrainPosition(projectedPosition, maxTextWidth, textHeight, lineCount);
+        const constrainedPosition = this.constrainPosition(adjustedPosition, maxTextWidth, textHeight, lineCount);
         
         const x = constrainedPosition.x;
         const y = constrainedPosition.y;
@@ -416,7 +437,7 @@ export class TelopSystem {
         const startY = y - (totalTextHeight / 2) + (textHeight / 2);
         
         // Draw each line of text
-        this.currentTextLines.forEach((line, index) => {
+        telop.textLines.forEach((line, index) => {
             const lineY = startY + index * (textHeight + lineSpacing);
             
             // Draw text border (stroke)
@@ -432,9 +453,32 @@ export class TelopSystem {
             ctx.fillText(line, x, lineY);
         });
     }
+    
+    // Adjust telop position to avoid overlap when multiple are shown
+    adjustPositionForMultipleTelops(basePosition, characterId) {
+        // // Use fixed positioning based on character ID for stability
+        // const offset = 80; // Vertical offset between telops
+        // let adjustedPosition = { ...basePosition };
+        
+        // // Simple fixed offset based on character ID
+        // if (characterId === 'character_b') {
+        //     adjustedPosition.y += offset; // character_b always below character_a
+        // } else if (characterId === 'character_c') {
+        //     adjustedPosition.y += offset * 2; // character_c below both
+        // }
+        // // character_a stays at base position
+        
+        // return adjustedPosition;
+        return basePosition;
+    }
 
     isTelopVisible() {
-        return this.isVisible;
+        return this.activeTelops.size > 0 && Array.from(this.activeTelops.values()).some(telop => telop.isVisible);
+    }
+    
+    isCharacterTelopVisible(characterId) {
+        const telop = this.activeTelops.get(characterId);
+        return telop && telop.isVisible;
     }
 
     // Get current font settings for a character
@@ -455,31 +499,30 @@ export class TelopSystem {
 
     // Destroy telop system
     destroy() {
-        if (this.fadeTimeout) {
-            clearTimeout(this.fadeTimeout);
-            this.fadeTimeout = null;
+        // Clear all active telops
+        for (const [characterId, telop] of this.activeTelops) {
+            if (telop.fadeTimeout) {
+                clearTimeout(telop.fadeTimeout);
+                telop.fadeTimeout = null;
+            }
+            
+            // Cleanup resources
+            if (telop.texture) {
+                telop.texture.dispose();
+            }
+            if (telop.mesh && telop.mesh.material) {
+                telop.mesh.material.dispose();
+            }
+            if (telop.mesh && telop.mesh.geometry) {
+                telop.mesh.geometry.dispose();
+            }
         }
+        
+        this.activeTelops.clear();
         
         // Remove group from scene
         if (this.telopGroup && this.scene) {
             this.scene.remove(this.telopGroup);
         }
-        
-        // Cleanup resources
-        if (this.telopTexture) {
-            this.telopTexture.dispose();
-        }
-        if (this.telopMesh && this.telopMesh.material) {
-            this.telopMesh.material.dispose();
-        }
-        if (this.telopMesh && this.telopMesh.geometry) {
-            this.telopMesh.geometry.dispose();
-        }
-        
-        this.telopMesh = null;
-        this.telopTexture = null;
-        this.telopCanvas = null;
-        this.telopCtx = null;
-        this.isVisible = false;
     }
 }
