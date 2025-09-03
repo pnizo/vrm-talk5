@@ -1512,8 +1512,23 @@ class VRMTalkSystem {
                 url,
                 (gltf) => {
                     const vrm = gltf.userData.vrm;
+                    
+                    // Check VRM version and apply Z-axis flip for VRM 0.x
+                    const vrmVersion = this.getVRMVersion(vrm);
+                    console.log('VRM version detected:', vrmVersion);
+                    
+                    // Apply VRM utils first
                     VRMUtils.removeUnnecessaryVertices(gltf.scene);
                     VRMUtils.combineSkeletons(gltf.scene); // Use the new recommended method
+                    
+                    // Apply VRM 0.x fix after VRM utils to prevent override
+                    if (vrmVersion && (vrmVersion.startsWith('0.') || vrmVersion === '0' || vrmVersion.startsWith('0x'))) {
+                        console.log('VRM 0.x detected, applying Z-axis flip after VRM utils');
+                        gltf.scene.scale.z = -1; // Z-axis flip (front/back inversion)
+                        console.log('Applied scale:', gltf.scene.scale);
+                        console.log('Current rotation:', gltf.scene.rotation);
+                    }
+                    
                     resolve(gltf);
                 },
                 (progress) => {
@@ -1522,6 +1537,38 @@ class VRMTalkSystem {
                 reject
             );
         });
+    }
+
+    // Helper method to detect VRM version
+    getVRMVersion(vrm) {
+        try {
+            // Check for VRM 1.0 properties (newer format)
+            if (vrm.meta && vrm.meta.metaVersion) {
+                return vrm.meta.metaVersion;
+            }
+            
+            // Check for VRM 0.x properties (legacy format)
+            if (vrm.meta && vrm.meta.version) {
+                return vrm.meta.version;
+            }
+            
+            // Try to detect based on VRM object structure
+            if (vrm.humanoid && vrm.humanoid.humanBones) {
+                // VRM 1.0 structure
+                return '1.0';
+            } else if (vrm.humanoid && vrm.humanoid.humanDescription) {
+                // VRM 0.x structure  
+                return '0.x';
+            }
+            
+            // Fallback: assume VRM 1.0 if uncertain
+            console.warn('Could not determine VRM version, assuming VRM 1.0');
+            return '1.0';
+            
+        } catch (error) {
+            console.error('Error detecting VRM version:', error);
+            return '1.0'; // Safe fallback
+        }
     }
 
     setupVRMCharacter(vrm, character, scenarioCharacterData = null) {

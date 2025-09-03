@@ -233,15 +233,57 @@ export class VRMAnimationPlayer {
         
         // Calculate breathing amplitude (sine wave)
         const breathingPhase = (cycleTime / breathingCycle) * Math.PI * 2;
-        const breathingIntensity = Math.sin(breathingPhase) * 0.01; // Small chest movement
+        let breathingIntensity = Math.sin(breathingPhase) * 0.01; // Small chest movement
+        
+        // Get the scene's scale and world scale to compensate for scaling
+        const sceneScale = this.vrm.scene.scale;
+        const worldScale = this.vrm.scene.getWorldScale(new THREE.Vector3());
+        
+        // Debug log for first few frames
+        if (this.breathingTime < 0.5) {
+            console.log('Breathing debug - Scene scale:', sceneScale, 'World scale:', worldScale);
+            console.log('Scene matrix scale:', this.vrm.scene.matrixWorld.getMaxScaleOnAxis());
+        }
+        
+        // Check if this is a very large model (like clara.vrm)
+        // Get the bounding box of the model to determine scale factor
+        const bbox = new THREE.Box3().setFromObject(this.vrm.scene);
+        const modelHeight = bbox.max.y - bbox.min.y;
+        
+        // Normal VRM models are around 1.6-2.0 units tall
+        const normalHeight = 1.8;
+        const sizeRatio = modelHeight / normalHeight;
+        
+        // Compensate for both world scale and model size
+        let scaleCompensation = Math.max(Math.abs(worldScale.x), Math.abs(worldScale.y), Math.abs(worldScale.z));
+        scaleCompensation *= sizeRatio;
+        
+        // Debug log for compensation calculation
+        if (this.breathingTime < 0.5) {
+            console.log('Model height:', modelHeight, 'Size ratio:', sizeRatio, 'Final scale compensation:', scaleCompensation);
+        }
+        
+        // Adjust breathing intensity based on scale compensation
+        const originalIntensity = breathingIntensity;
+        breathingIntensity = breathingIntensity / scaleCompensation;
+        
+        // Debug log for intensity adjustment
+        if (this.breathingTime < 0.5) {
+            console.log('Breathing intensity - Original:', originalIntensity, 'Compensated:', breathingIntensity);
+        }
         
         // Apply breathing motion to chest/spine bones
         this.vrm.scene.traverse((obj) => {
             if (obj.isBone) {
                 // Apply to chest, spine, or upper body bones
                 if (obj.name.includes('Chest') || obj.name.includes('Spine') || obj.name.includes('UpperChest')) {
-                    // Slight forward/backward motion for breathing
-                    const originalZ = obj.userData.originalPosition?.z || obj.position.z;
+                    
+                    // Debug log for first few breathing cycles
+                    if (this.breathingTime < 0.5 && obj.name.includes('Chest')) {
+                        console.log(`Bone: ${obj.name}, Original position:`, obj.position, 'Breathing intensity:', breathingIntensity);
+                    }
+                    
+                    // Store original position if not yet stored
                     if (!obj.userData.originalPosition) {
                         obj.userData.originalPosition = {
                             x: obj.position.x,
@@ -250,10 +292,7 @@ export class VRMAnimationPlayer {
                         };
                     }
                     
-                    obj.position.z = originalZ + breathingIntensity;
-                    
-                    // Slight rotation for natural breathing motion
-                    const originalRotationX = obj.userData.originalRotation?.x || obj.rotation.x;
+                    // Store original rotation if not yet stored
                     if (!obj.userData.originalRotation) {
                         obj.userData.originalRotation = {
                             x: obj.rotation.x,
@@ -262,7 +301,22 @@ export class VRMAnimationPlayer {
                         };
                     }
                     
-                    obj.rotation.x = originalRotationX + breathingIntensity * 0.5;
+                    const originalPos = obj.userData.originalPosition;
+                    const originalRot = obj.userData.originalRotation;
+                    
+                    // Apply breathing motion using local coordinate system
+                    // For Z-axis flipped models, adjust the direction
+                    const breathingDirection = sceneScale.z < 0 ? -breathingIntensity : breathingIntensity;
+                    
+                    obj.position.z = originalPos.z + breathingDirection;
+                    
+                    // Apply rotational breathing motion (reduced for stability)
+                    obj.rotation.x = originalRot.x + (breathingDirection * 0.2);
+                    
+                    // Debug log for applied values
+                    if (this.breathingTime < 0.5 && obj.name.includes('Chest')) {
+                        console.log(`Applied to ${obj.name}: position.z = ${obj.position.z} (orig: ${originalPos.z}), rotation.x = ${obj.rotation.x} (orig: ${originalRot.x})`);
+                    }
                 }
             }
         });
