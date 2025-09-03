@@ -268,12 +268,19 @@ export class MediaDisplaySystem {
                 });
                 
                 // Create geometry maintaining aspect ratio
-                const aspectRatio = texture.image.width / texture.image.height;
-                const baseWidth = 3; // Base width in world units
-                const width = baseWidth * scale;
-                const height = width / aspectRatio;
+                // Calculate dimensions based on original image size and consistent pixel density
+                const originalWidth = texture.image.width;
+                const originalHeight = texture.image.height;
+                const targetPixelsPerUnit = 100; // Same as text displays
                 
-                const geometry = new THREE.PlaneGeometry(width, height);
+                const planeWidth = (originalWidth / targetPixelsPerUnit) * scale;
+                const planeHeight = (originalHeight / targetPixelsPerUnit) * scale;
+                
+                console.log('Image dimensions:', originalWidth, 'x', originalHeight);
+                console.log('Plane dimensions:', planeWidth, 'x', planeHeight, 'scale:', scale);
+                console.log('Pixel density:', originalWidth / planeWidth, 'x', originalHeight / planeHeight);
+                
+                const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
                 const mesh = new THREE.Mesh(geometry, material);
                 
                 // Set position
@@ -371,12 +378,19 @@ export class MediaDisplaySystem {
                 });
                 
                 // Create geometry maintaining aspect ratio
-                const aspectRatio = video.videoWidth / video.videoHeight;
-                const baseWidth = 3; // Base width in world units
-                const width = baseWidth * scale;
-                const height = width / aspectRatio;
+                // Calculate dimensions based on original video size and consistent pixel density
+                const originalWidth = video.videoWidth;
+                const originalHeight = video.videoHeight;
+                const targetPixelsPerUnit = 100; // Same as text displays
                 
-                const geometry = new THREE.PlaneGeometry(width, height);
+                const planeWidth = (originalWidth / targetPixelsPerUnit) * scale;
+                const planeHeight = (originalHeight / targetPixelsPerUnit) * scale;
+                
+                console.log('Video dimensions:', originalWidth, 'x', originalHeight);
+                console.log('Plane dimensions:', planeWidth, 'x', planeHeight, 'scale:', scale);
+                console.log('Pixel density:', originalWidth / planeWidth, 'x', originalHeight / planeHeight);
+                
+                const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
                 const mesh = new THREE.Mesh(geometry, material);
                 
                 // Set position
