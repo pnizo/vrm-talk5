@@ -42,7 +42,10 @@ export class LipSyncSystem {
     }
 
     connectAudioSource(audioElement) {
-        if (!this.audioContext || !this.analyzer) return;
+        if (!this.audioContext || !this.analyzer) {
+            console.warn('Missing audioContext or analyzer - cannot connect audio source');
+            return false;
+        }
         
         try {
             const source = this.audioContext.createMediaElementSource(audioElement);

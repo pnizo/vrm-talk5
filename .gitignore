@@ -108,5 +108,9 @@ assets/*.vrma
 assets/*.jpg
 assets/*.png
 assets/*.mp4
+assets/*.m4a
+assets/*.mp3
+assets/*.wav
+assets/*.ogg
 assets/*.mov
 assets/*.avi

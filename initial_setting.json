@@ -9,10 +9,6 @@
       "type": "image",
       "path": "pool.png"
     },
-    "animation": {
-      "default_pause": 1.0,
-      "camera_transition_speed": 0.1
-    },
     "camera": {
       "initial_position": [0, 1.5, 3.5],
       "initial_target": [0, 1.2, 0],
@@ -25,7 +21,8 @@
       "vrm_path": "downer-girl",
       "vrma_path": "腰あて立ち",
       "position": [-1.8, 0, 0],
-      "rotation": [0, 50, 0],
+      "rotation": [0, 20, 0],
+      "scale": "1.0",
       "voice": {
         "speaker_id": 14,
         "voice_type": "normal",
@@ -38,7 +35,8 @@
       "vrm_path": "boyish",
       "vrma_path": "ゆるくピース",
       "position": [1.8, 0, 0],
-      "rotation": [0, -50, 0],
+      "rotation": [0, -20, 0],
+      "scale": "1.0",
       "voice": {
         "speaker_id": 69,
         "voice_type": "normal",
@@ -54,41 +52,41 @@
       "style": "normal",
       "color": "#FFEFEF",
       "border_color": "#7F2F2F",
-      "border_width": 6
+      "border_width": 4
     },
     "b": {
-      "family": "Yusei Magic",
+      "family": "Shippori Antique",
       "size": 32,
       "style": "normal",
       "color": "#EFFFEF",
-      "border_color": "#2F7F2F",
-      "border_width": 6
+      "border_color": "#1F4F1F",
+      "border_width": 4
     },
     "back_72_y": {
-      "family": "Shippori Antique",
+      "family": "Yuji Boku",
       "size": 72,
       "style": "normal",
       "color": "#FFFF3f",
-      "border_color": "#7F0000",
-      "border_width": 8
+      "border_color": "#00000F",
+      "border_width": 6
     },
     "back_144_w": {
-      "family": "Shippori Antique",
-      "size": 144,
+      "family": "Yuji Boku",
+      "size": 128,
       "style": "normal",
-      "color": "#FFFFFF",
-      "border_color": "#2F2F2F",
+      "color": "#00000F",
+      "border_color": "#dddddd",
       "border_width": 8
     }
   },
   "camera_sequences": {
     "focus_a": {
-      "position": [-1.5, 1.25, 1.5],
-      "target": [-1.8, 1.2, 0]
+      "position": [-1.7, 1.25, 1.8],
+      "target": [-1.6, 1.2, 0]
     },
     "focus_b": {
-      "position": [1.5, 1.25, 1.5],
-      "target": [1.8, 1.2, 0]
+      "position": [1.7, 1.25, 1.8],
+      "target": [1.6, 1.2, 0]
     },
     "focus_default": {
       "position": [0, 1.5, 3.5],

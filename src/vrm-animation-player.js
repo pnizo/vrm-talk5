@@ -9,6 +9,11 @@ export class VRMAnimationPlayer {
         this.createVRMAnimationClip = createVRMAnimationClip;
         this.VRMLookAtQuaternionProxy = VRMLookAtQuaternionProxy;
         
+        // Store only the VRM 0.x Z-axis flip state, not the full transformations
+        this.isVRM0x = Math.abs(vrm.scene.scale.z + 1) < 0.001; // Check if Z scale is -1 (VRM 0.x flip)
+        
+        console.log('VRMAnimationPlayer - Is VRM 0.x:', this.isVRM0x);
+        
         // SpringBone control for stability
         this.springBoneOriginalEnabled = true;
         
@@ -70,9 +75,7 @@ export class VRMAnimationPlayer {
             
             if (clip) {
                 // Reset bones to T-pose before applying new animation
-                console.log('DEBUG: About to reset to T-pose');
                 this.resetBonesToTPose();
-                console.log('DEBUG: T-pose reset completed');
                 
                 // Create the new action
                 const newAction = this.mixer.clipAction(clip);
@@ -95,15 +98,12 @@ export class VRMAnimationPlayer {
                 }
                 
                 // Start new animation immediately at full weight
-                console.log('DEBUG: About to start new animation');
                 newAction.setEffectiveWeight(1.0);
                 newAction.play();
-                console.log('DEBUG: New animation started, forcing mixer update');
                 
                 // Force immediate mixer update to apply the animation first frame
                 newAction.time = 0; // Ensure we're at the start
                 this.mixer.update(0);
-                console.log('DEBUG: Mixer update completed, animation first frame applied');
                 
                 this.currentAction = newAction;
                 this.currentAnimation = vrmAnimation;
@@ -193,9 +193,15 @@ export class VRMAnimationPlayer {
         
         // Start breathing motion when animation finishes
         if (event.action === this.currentAction) {
-            console.log('Animation finished - starting breathing motion');
+            // Animation finished - starting breathing motion
             this.currentAction = null;
             this.currentAnimation = null;
+            
+            // Restore VRM 0.x Z-axis flip if needed (preserve other transformations)
+            if (this.isVRM0x && this.vrm.scene.scale.z !== -1) {
+                console.log('Restoring VRM 0.x Z-axis flip after animation finish');
+                this.vrm.scene.scale.z = -1;
+            }
             
             // Start breathing motion (no T-pose reset needed here)
             this.startBreathing();
@@ -207,7 +213,7 @@ export class VRMAnimationPlayer {
         
         this.isBreathing = true;
         this.breathingTime = 0;
-        console.log('Started breathing motion');
+        // Started breathing motion
     }
     
     stopBreathing() {
@@ -221,7 +227,7 @@ export class VRMAnimationPlayer {
             this.breathingAction = null;
         }
         
-        console.log('Stopped breathing motion');
+        // Stopped breathing motion
     }
     
     updateBreathing(deltaTime) {
@@ -233,17 +239,13 @@ export class VRMAnimationPlayer {
         
         // Calculate breathing amplitude (sine wave)
         const breathingPhase = (cycleTime / breathingCycle) * Math.PI * 2;
-        let breathingIntensity = Math.sin(breathingPhase) * 0.01; // Small chest movement
+        let breathingIntensity = Math.sin(breathingPhase) * 0.006; // Small chest movement
         
         // Get the scene's scale and world scale to compensate for scaling
         const sceneScale = this.vrm.scene.scale;
         const worldScale = this.vrm.scene.getWorldScale(new THREE.Vector3());
         
-        // Debug log for first few frames
-        if (this.breathingTime < 0.5) {
-            console.log('Breathing debug - Scene scale:', sceneScale, 'World scale:', worldScale);
-            console.log('Scene matrix scale:', this.vrm.scene.matrixWorld.getMaxScaleOnAxis());
-        }
+        // Debug log for first few frames (suppressed)
         
         // Check if this is a very large model (like clara.vrm)
         // Get the bounding box of the model to determine scale factor
@@ -258,19 +260,13 @@ export class VRMAnimationPlayer {
         let scaleCompensation = Math.max(Math.abs(worldScale.x), Math.abs(worldScale.y), Math.abs(worldScale.z));
         scaleCompensation *= sizeRatio;
         
-        // Debug log for compensation calculation
-        if (this.breathingTime < 0.5) {
-            console.log('Model height:', modelHeight, 'Size ratio:', sizeRatio, 'Final scale compensation:', scaleCompensation);
-        }
+        // Debug log for compensation calculation (suppressed)
         
         // Adjust breathing intensity based on scale compensation
         const originalIntensity = breathingIntensity;
         breathingIntensity = breathingIntensity / scaleCompensation;
         
-        // Debug log for intensity adjustment
-        if (this.breathingTime < 0.5) {
-            console.log('Breathing intensity - Original:', originalIntensity, 'Compensated:', breathingIntensity);
-        }
+        // Debug log for intensity adjustment (suppressed)
         
         // Apply breathing motion to chest/spine bones
         this.vrm.scene.traverse((obj) => {
@@ -278,10 +274,7 @@ export class VRMAnimationPlayer {
                 // Apply to chest, spine, or upper body bones
                 if (obj.name.includes('Chest') || obj.name.includes('Spine') || obj.name.includes('UpperChest')) {
                     
-                    // Debug log for first few breathing cycles
-                    if (this.breathingTime < 0.5 && obj.name.includes('Chest')) {
-                        console.log(`Bone: ${obj.name}, Original position:`, obj.position, 'Breathing intensity:', breathingIntensity);
-                    }
+                    // Debug log for first few breathing cycles (suppressed)
                     
                     // Store original position if not yet stored
                     if (!obj.userData.originalPosition) {
@@ -313,10 +306,7 @@ export class VRMAnimationPlayer {
                     // Apply rotational breathing motion (reduced for stability)
                     obj.rotation.x = originalRot.x + (breathingDirection * 0.2);
                     
-                    // Debug log for applied values
-                    if (this.breathingTime < 0.5 && obj.name.includes('Chest')) {
-                        console.log(`Applied to ${obj.name}: position.z = ${obj.position.z} (orig: ${originalPos.z}), rotation.x = ${obj.rotation.x} (orig: ${originalRot.x})`);
-                    }
+                    // Debug log for applied values (suppressed)
                 }
             }
         });
@@ -366,7 +356,6 @@ export class VRMAnimationPlayer {
                 action.setEffectiveWeight(0);
             }
             
-            console.log('DEBUG: All actions stopped and reset in mixer');
             // Note: Don't update mixer here to avoid T-pose flash
         }
         
@@ -407,6 +396,12 @@ export class VRMAnimationPlayer {
         // Reset SpringBone if available
         if (this.vrm.springBoneManager) {
             this.vrm.springBoneManager.reset();
+        }
+        
+        // Restore VRM 0.x Z-axis flip if needed (preserve other transformations)
+        if (this.isVRM0x && this.vrm.scene.scale.z !== -1) {
+            console.log('Restoring VRM 0.x Z-axis flip after T-pose reset');
+            this.vrm.scene.scale.z = -1;
         }
         
         console.log('Bones reset to T-pose and animation state cleared');

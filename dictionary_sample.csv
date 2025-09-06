@@ -1,0 +1,16 @@
+surface,pronunciation,accent_type,word_type,priority
+VRM,ブイアールエム,0,,5
+VOICEVOX,ボイスボックス,0,,5
+GitHub,ギットハブ,0,,3
+API,エーピーアイ,1,,3
+JSON,ジェイソン,1,,3
+CSV,シーエスブイ,1,,3
+JavaScript,ジャバスクリプト,3,,3
+TypeScript,タイプスクリプト,3,,3
+Three.js,スリージェイエス,3,,3
+WebGL,ウェブジーエル,0,,3
+IndexedDB,インデックスディービー,4,,3
+アニメーション,アニメーション,4,,1
+キャラクター,キャラクター,3,,1
+シナリオ,シナリオ,3,,1
+テロップ,テロップ,0,,1

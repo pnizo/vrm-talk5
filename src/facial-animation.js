@@ -42,19 +42,24 @@ export class FacialAnimationSystem {
             expressionManager.setValue(expr, 0);
         });
         
-        // Set the target expression
-        if (expression && this.expressions[expression]) {
-            const actualExpr = this.expressions[expression];
-            expressionManager.setValue(actualExpr, intensity);
-        } else {
-            expressionManager.setValue(expression, intensity);
+        // Set the target expression (skip if neutral)
+        if (expression && expression !== 'neutral') {
+            if (this.expressions[expression]) {
+                const actualExpr = this.expressions[expression];
+                expressionManager.setValue(actualExpr, intensity);
+            } else {
+                expressionManager.setValue(expression, intensity);
+            }
         }
+        // If expression is 'neutral', we just leave all expressions at 0
 
         this.currentExpression = expression;
         this.expressionIntensity = intensity;
         
         // Force update immediately after setting expression
         expressionManager.update();
+        
+        console.log(`Expression set: ${expression} (intensity: ${intensity}), current: ${this.currentExpression}`);
     }
 
     setPhoneme(vrm, phoneme, intensity = 0.8) {
@@ -144,7 +149,19 @@ export class FacialAnimationSystem {
     }
 
     transitionToExpression(vrm, targetExpression, duration = 0.2) {
-        if (!vrm || this.currentExpression === targetExpression) return;
+        
+        if (!vrm) {
+            console.warn('Missing VRM - cannot transition expression');
+            return;
+        }
+        
+        if (!vrm.expressionManager) {
+            console.warn('Missing expressionManager - cannot transition expression');
+            return;
+        }
+        
+        // Remove the early return for same expression - always apply the expression
+        // This ensures neutral can be reapplied to reset expression state
 
         if (this.currentTransition) {
             this.currentTransition.cancel = true;
@@ -159,6 +176,8 @@ export class FacialAnimationSystem {
         };
 
         this.currentTransition = transition;
+        
+        console.log(`Starting expression transition: ${transition.fromExpression} -> ${transition.toExpression} (${duration}s)`);
 
         const animate = () => {
             if (transition.cancel) return;
@@ -175,13 +194,23 @@ export class FacialAnimationSystem {
             const fromExpr = this.expressions[transition.fromExpression] || transition.fromExpression;
             const toExpr = this.expressions[transition.toExpression] || transition.toExpression;
             
+            // Special handling for neutral expression
+            const isTransitioningToNeutral = transition.toExpression === 'neutral';
+            
             Object.values(this.expressions).forEach(expr => {
                 let value = 0;
-                if (expr === fromExpr) {
+                if (expr === fromExpr && !isTransitioningToNeutral) {
+                    // Fade out the current expression
                     value = (1 - eased) * this.expressionIntensity;
-                } else if (expr === toExpr) {
+                } else if (expr === fromExpr && isTransitioningToNeutral) {
+                    // Fade out to neutral (0 intensity)
+                    value = (1 - eased) * this.expressionIntensity;
+                } else if (expr === toExpr && !isTransitioningToNeutral) {
+                    // Fade in the target expression
                     value = eased * this.expressionIntensity;
                 }
+                // If transitioning to neutral, all other expressions stay at 0
+                
                 expressionManager.setValue(expr, value);
             });
 
@@ -193,6 +222,7 @@ export class FacialAnimationSystem {
             } else {
                 this.currentExpression = targetExpression;
                 this.currentTransition = null;
+                console.log(`Expression transition completed: now at ${targetExpression}`);
             }
         };
 

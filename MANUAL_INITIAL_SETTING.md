@@ -37,16 +37,6 @@ VRM Talk 5のメイン設定ファイルです。システム全体の基本設�
 }
 ```
 
-### animation
-アニメーション関連設定
-
-```json
-"animation": {
-  "default_pause": 1.0,              // デフォルト待機時間（秒）
-  "camera_transition_speed": 0.1     // カメラ遷移速度
-}
-```
-
 ### camera
 初期カメラ設定
 

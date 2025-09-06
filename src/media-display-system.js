@@ -23,6 +23,118 @@ export class MediaDisplaySystem {
     updateInitialSettings(initialSettings) {
         this.initialSettings = initialSettings;
     }
+
+    /**
+     * Wait for font to be ready before rendering
+     * @param {string} fontFamily - Font family name
+     * @param {number} fontSize - Font size
+     */
+    async ensureFontReady(fontFamily, fontSize) {
+        try {
+            console.log(`[MEDIA-FONT] Ensuring font readiness: ${fontFamily} ${fontSize}px`);
+            
+            // Wait for document fonts to be ready
+            await document.fonts.ready;
+            console.log(`[MEDIA-FONT] document.fonts.ready completed for ${fontFamily}`);
+            
+            // Check if font is available in document.fonts
+            if (!document.fonts.check(`${fontSize}px "${fontFamily}"`)) {
+                console.warn(`[MEDIA-FONT] Font ${fontFamily} not found in document.fonts at size ${fontSize}px`);
+                
+                // Try to load specific font-size combination
+                if (document.fonts && document.fonts.load) {
+                    await document.fonts.load(`${fontSize}px "${fontFamily}"`);
+                    console.log(`[MEDIA-FONT] Attempted to load specific size: ${fontSize}px "${fontFamily}"`);
+                }
+            }
+            
+            // Clear canvas font cache for this specific font
+            await this.clearCanvasFontCacheForFont(fontFamily, fontSize);
+            
+            // Verify font readiness with canvas measurement
+            const isReady = await this.verifyFontReadinessWithCanvas(fontFamily, fontSize);
+            
+            if (isReady) {
+                console.log(`[MEDIA-FONT] Font ${fontFamily} ${fontSize}px is ready for media display`);
+                return true;
+            } else {
+                console.warn(`[MEDIA-FONT] Font ${fontFamily} ${fontSize}px may not be fully ready`);
+                return false;
+            }
+        } catch (error) {
+            console.error(`[MEDIA-FONT] Error ensuring font readiness for ${fontFamily}:`, error);
+            return false;
+        }
+    }
+
+    /**
+     * Clear canvas font cache for a specific font
+     * @param {string} fontFamily - Font family name
+     * @param {number} fontSize - Font size
+     */
+    async clearCanvasFontCacheForFont(fontFamily, fontSize) {
+        console.log(`[MEDIA-FONT] Clearing canvas cache for ${fontFamily} ${fontSize}px`);
+        
+        // Create test canvas and force font measurements to refresh cache
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        const testTexts = ['テスト', 'あいうえお', '漢字', 'ABC123'];
+        
+        for (let i = 0; i < 3; i++) {
+            for (const testText of testTexts) {
+                ctx.font = `${fontSize}px "${fontFamily}", serif`;
+                ctx.measureText(testText);
+                ctx.font = `${fontSize}px serif`;
+                ctx.measureText(testText);
+            }
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        
+        console.log(`[MEDIA-FONT] Canvas cache clearing completed for ${fontFamily}`);
+    }
+
+    /**
+     * Verify font readiness with canvas measurement
+     * @param {string} fontFamily - Font family name
+     * @param {number} fontSize - Font size
+     */
+    async verifyFontReadinessWithCanvas(fontFamily, fontSize) {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        const testText = 'あいうえお漢字テスト';
+        
+        // Test with custom font
+        ctx.font = `${fontSize}px "${fontFamily}", serif`;
+        const customWidth = ctx.measureText(testText).width;
+        
+        // Test with fallback
+        ctx.font = `${fontSize}px serif`;
+        const fallbackWidth = ctx.measureText(testText).width;
+        
+        const difference = Math.abs(customWidth - fallbackWidth);
+        const threshold = 1.0; // Minimum difference to consider font loaded
+        
+        console.log(`[MEDIA-FONT] Font measurement test: custom=${customWidth.toFixed(2)}, fallback=${fallbackWidth.toFixed(2)}, diff=${difference.toFixed(2)}, threshold=${threshold}`);
+        
+        // Additional verification with document.fonts.check
+        const documentCheck = document.fonts.check(`${fontSize}px "${fontFamily}"`);
+        console.log(`[MEDIA-FONT] document.fonts.check result: ${documentCheck}`);
+        
+        return difference >= threshold && documentCheck;
+    }
+
+    /**
+     * Test if font is actually ready for rendering
+     * @param {string} fontFamily - Font family name  
+     * @param {number} fontSize - Font size
+     */
+    testFontReadiness(fontFamily, fontSize) {
+        // Simply return true - assume font is ready after loading
+        // Character support checking removed as requested
+        return true;
+    }
     
     // Process text for escape sequences (same as telop system)
     processText(text) {
@@ -40,7 +152,7 @@ export class MediaDisplaySystem {
     }
     
     // Text display methods
-    addTextDisplay(text, options = {}) {
+    async addTextDisplay(text, options = {}) {
         if (this.textDisplays.size >= this.maxTexts) {
             console.warn('Maximum number of text displays reached');
             return null;
@@ -61,18 +173,16 @@ export class MediaDisplaySystem {
             border_width: 2
         };
         
-        console.log('Available font types:', this.initialSettings ? Object.keys(this.initialSettings.font_types || {}) : 'No initial settings');
-        console.log('Looking for font type:', fontType);
-        
         if (this.initialSettings && this.initialSettings.font_types && this.initialSettings.font_types[fontType]) {
             fontSettings = { ...fontSettings, ...this.initialSettings.font_types[fontType] };
-            console.log('Found font type settings:', this.initialSettings.font_types[fontType]);
-        } else {
-            console.warn('Font type not found, using default settings');
         }
         
-        console.log('Font settings for type:', fontType, fontSettings);
-        console.log('Font size extracted:', fontSettings.size, 'Expected scale:', fontSettings.size / 48);
+        console.log(`[MEDIA-FONT] Font settings for type '${fontType}':`, fontSettings);
+        
+        // Wait for font to be ready
+        console.log(`[MEDIA-FONT] Waiting for font to be ready: ${fontSettings.family} ${fontSettings.size}px`);
+        await this.ensureFontReady(fontSettings.family, fontSettings.size);
+        console.log(`[MEDIA-FONT] Font readiness check completed for: ${fontSettings.family}`);
         
         // Process text for escape sequences (same as telop system)
         const processedText = this.processText(text);
@@ -89,10 +199,11 @@ export class MediaDisplaySystem {
         const canvas = document.createElement('canvas');
         const context = canvas.getContext('2d');
         
-        // Set font and measure text
-        const font = `${fontSettings.size}px ${fontSettings.family}`;
+        // Use font directly without fallback processing  
+        const font = `${fontSettings.size}px "${fontSettings.family}"`;
+        console.log(`[MEDIA-FONT] Setting canvas font: ${font}`);
         context.font = font;
-        console.log('Canvas font string:', font);
+        console.log(`[MEDIA-FONT] Canvas font set to:`, context.font);
         
         // Split processed text into lines
         const lines = processedText.split('\n');
@@ -134,9 +245,12 @@ export class MediaDisplaySystem {
         context.textBaseline = 'top';
         
         // Draw each line with border and fill
+        console.log(`[MEDIA-FONT] Drawing text lines with font: ${context.font}`);
         lines.forEach((line, index) => {
             // Since textBaseline is 'top', y coordinate is the top of the text
             const y = padding + (index * lineHeight);
+            
+            console.log(`[MEDIA-FONT] Drawing line ${index}: "${line}" at y=${y}`);
             
             // Draw border/outline if specified
             if (fontSettings.border_width > 0) {
@@ -145,12 +259,15 @@ export class MediaDisplaySystem {
                 context.lineJoin = 'round';
                 context.miterLimit = 2;
                 context.strokeText(line, padding, y);
+                console.log(`[MEDIA-FONT] Drew border with color: ${fontSettings.border_color}, width: ${fontSettings.border_width * 2}`);
             }
             
             // Draw main text
             context.fillStyle = fontSettings.color;
             context.fillText(line, padding, y);
+            console.log(`[MEDIA-FONT] Drew text with color: ${fontSettings.color}`);
         });
+        console.log(`[MEDIA-FONT] Text drawing completed. Canvas dimensions: ${canvas.width}x${canvas.height}`);
         
         // Create texture and material
         const texture = new THREE.CanvasTexture(canvas);
@@ -176,7 +293,6 @@ export class MediaDisplaySystem {
         const planeWidth = canvas.width / targetPixelsPerUnit;
         const planeHeight = canvas.height / targetPixelsPerUnit;
         
-        console.log('Plane dimensions:', planeWidth, 'x', planeHeight, 'targetDensity:', targetPixelsPerUnit, 'fontSize:', fontSettings.size);
         console.log('Canvas to plane ratio - Width:', canvas.width / planeWidth, 'Height:', canvas.height / planeHeight);
         console.log('Text content length:', processedText.length, 'lines:', lines.length);
         console.log('Pixel density (pixels per 3D unit):', canvas.width / planeWidth, 'x', canvas.height / planeHeight);
@@ -206,15 +322,22 @@ export class MediaDisplaySystem {
             fontSettings: fontSettings
         };
         
+        console.log(`[MEDIA-FONT] Text display created with ID: ${textId}`);
+        console.log(`[MEDIA-FONT] Final font settings applied:`, fontSettings);
+        console.log(`[MEDIA-FONT] Canvas font string used:`, font);
+        
         this.textDisplays.set(textId, displayInfo);
-        console.log(`Added text display: ${textId}`, fontSettings);
         
         return textId;
     }
     
     removeTextDisplay(textId) {
+        console.log(`removeTextDisplay called with ID: ${textId}`);
+        console.log(`Available text displays:`, Array.from(this.textDisplays.keys()));
+        
         const display = this.textDisplays.get(textId);
         if (display) {
+            console.log(`Found text display to remove:`, display);
             this.scene.remove(display.mesh);
             display.mesh.geometry.dispose();
             display.mesh.material.dispose();
@@ -222,10 +345,12 @@ export class MediaDisplaySystem {
                 display.mesh.material.map.dispose();
             }
             this.textDisplays.delete(textId);
-            console.log(`Removed text display: ${textId}`);
+            console.log(`Successfully removed text display: ${textId}`);
             return true;
+        } else {
+            console.warn(`Text display with ID ${textId} not found for removal`);
+            return false;
         }
-        return false;
     }
     
     // Image display methods
@@ -305,6 +430,82 @@ export class MediaDisplaySystem {
                 
             }, undefined, (error) => {
                 console.error('Error loading image:', error);
+                URL.revokeObjectURL(url);
+                reject(error);
+            });
+        });
+    }
+    
+    // Image display from blob (for scenario loading)
+    addImageDisplayFromBlob(imageBlob, options = {}) {
+        if (this.imageDisplay) {
+            this.removeImageDisplay();
+        }
+        
+        console.log('addImageDisplayFromBlob called with:', imageBlob, options);
+        
+        const {
+            scale = 1.0,
+            offsetX = 0,
+            offsetY = 0
+        } = options;
+        
+        return new Promise((resolve, reject) => {
+            const loader = new THREE.TextureLoader();
+            
+            // Create URL from the blob
+            let url;
+            try {
+                url = URL.createObjectURL(imageBlob);
+                console.log('Created image URL from blob:', url);
+            } catch (error) {
+                console.error('Error creating image URL from blob:', error);
+                reject(error);
+                return;
+            }
+            
+            loader.load(url, (texture) => {
+                // Create material
+                const material = new THREE.MeshBasicMaterial({
+                    map: texture,
+                    transparent: true,
+                    side: THREE.DoubleSide
+                });
+                
+                // Create geometry maintaining aspect ratio
+                // Calculate dimensions based on original image size and consistent pixel density
+                const originalWidth = texture.image.width;
+                const originalHeight = texture.image.height;
+                const targetPixelsPerUnit = 100; // Same as text displays
+                
+                const planeWidth = (originalWidth / targetPixelsPerUnit) * scale;
+                const planeHeight = (originalHeight / targetPixelsPerUnit) * scale;
+                
+                console.log('Image dimensions from blob:', originalWidth, 'x', originalHeight);
+                console.log('Plane size from blob:', planeWidth, 'x', planeHeight);
+                
+                const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
+                const mesh = new THREE.Mesh(geometry, material);
+                
+                // Set position using basePosition
+                mesh.position.copy(this.basePosition);
+                mesh.position.x += offsetX;
+                mesh.position.y += offsetY;
+                
+                this.imageDisplay = {
+                    mesh: mesh,
+                    fileName: 'scenario-image', // Generic name for scenario images
+                    originalWidth: originalWidth,
+                    originalHeight: originalHeight
+                };
+                
+                this.scene.add(mesh);
+                URL.revokeObjectURL(url);
+                resolve(true);
+                
+                console.log('Image display from blob created successfully');
+            }, undefined, (error) => {
+                console.error('Error loading image texture from blob:', error);
                 URL.revokeObjectURL(url);
                 reject(error);
             });
@@ -427,6 +628,104 @@ export class MediaDisplaySystem {
         });
     }
     
+    // Video display from blob (for scenario loading)
+    addVideoDisplayFromBlob(videoBlob, options = {}) {
+        if (this.videoDisplay) {
+            this.removeVideoDisplay();
+        }
+        
+        console.log('addVideoDisplayFromBlob called with:', videoBlob, options);
+        
+        const {
+            scale = 1.0,
+            offsetX = 0,
+            offsetY = 0,
+            autoplay = false,
+            loop = false
+        } = options;
+        
+        return new Promise((resolve, reject) => {
+            // Create video element
+            const video = document.createElement('video');
+            
+            // Create URL from the blob
+            let url;
+            try {
+                url = URL.createObjectURL(videoBlob);
+                console.log('Created video URL from blob:', url);
+                video.src = url;
+            } catch (error) {
+                console.error('Error creating video URL from blob:', error);
+                reject(error);
+                return;
+            }
+            
+            video.crossOrigin = 'anonymous';
+            video.loop = loop;
+            video.muted = false; // Allow audio
+            
+            video.addEventListener('loadedmetadata', () => {
+                // Create video texture
+                const videoTexture = new THREE.VideoTexture(video);
+                videoTexture.colorSpace = THREE.SRGBColorSpace;
+                
+                // Create material
+                const material = new THREE.MeshBasicMaterial({
+                    map: videoTexture,
+                    transparent: false,
+                    side: THREE.DoubleSide
+                });
+                
+                // Create geometry maintaining aspect ratio
+                // Calculate dimensions based on video size and consistent pixel density
+                const originalWidth = video.videoWidth;
+                const originalHeight = video.videoHeight;
+                const targetPixelsPerUnit = 100; // Same as image displays
+                
+                const planeWidth = (originalWidth / targetPixelsPerUnit) * scale;
+                const planeHeight = (originalHeight / targetPixelsPerUnit) * scale;
+                
+                console.log('Video dimensions from blob:', originalWidth, 'x', originalHeight);
+                console.log('Plane size from blob:', planeWidth, 'x', planeHeight);
+                
+                const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
+                const mesh = new THREE.Mesh(geometry, material);
+                
+                // Set position using basePosition
+                mesh.position.copy(this.basePosition);
+                mesh.position.x += offsetX;
+                mesh.position.y += offsetY;
+                
+                this.videoDisplay = {
+                    mesh: mesh,
+                    video: video,
+                    texture: videoTexture,
+                    fileName: 'scenario-video', // Generic name for scenario videos
+                    originalWidth: originalWidth,
+                    originalHeight: originalHeight
+                };
+                
+                this.scene.add(mesh);
+                
+                // Auto-play if specified
+                if (autoplay) {
+                    video.play().catch(error => {
+                        console.warn('Auto-play failed (expected in some browsers):', error);
+                    });
+                }
+                
+                resolve(true);
+                console.log('Video display from blob created successfully');
+            });
+            
+            video.addEventListener('error', (error) => {
+                console.error('Error loading video from blob:', error);
+                URL.revokeObjectURL(url);
+                reject(error);
+            });
+        });
+    }
+    
     removeVideoDisplay() {
         if (this.videoDisplay) {
             // Stop video
@@ -516,12 +815,17 @@ export class MediaDisplaySystem {
     }
     
     clearAll() {
+        console.log('MediaDisplaySystem.clearAll() called');
+        
         // Clear all text displays
         const textIds = Array.from(this.textDisplays.keys());
+        console.log('Clearing text displays:', textIds);
         textIds.forEach(id => this.removeTextDisplay(id));
         
         // Clear image and video
-        this.removeImageDisplay();
-        this.removeVideoDisplay();
+        const imageRemoved = this.removeImageDisplay();
+        const videoRemoved = this.removeVideoDisplay();
+        
+        console.log('Media cleared - Text displays:', textIds.length, 'Image:', imageRemoved, 'Video:', videoRemoved);
     }
 }

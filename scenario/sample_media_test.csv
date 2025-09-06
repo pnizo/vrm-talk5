@@ -1,0 +1,12 @@
+command,target,scale,offset_x,offset_y,font_type,text,pause_after,animation,expression
+nop,,,,,,,2.0,,
+media_add,text_0,,,0.8,back_72_y,天上天下 唯我独尊,,,
+talk,character_a,,,,,そしてテキスト,2.0,VRMA_07,surprised
+media_del,text_0,,,,,,,,
+media_add,text_1,,,-0.2,back_144_w,我田引水,,,
+talk,character_a,,,,,書式の違うテキスト,4.0,VRMA_07,
+media_clear,,,,,,,,,
+talk,character_b,,,,,あ、消えたよ!,4.0,,surprised
+camera,focus_default,,,,,,1.0,,
+talk,character_a,,,,,ばいばーい！,0.0,VRMA_05,neutral
+talk,character_b,,,,,ばいばーい！,4.0,VRMA_05,neutral
