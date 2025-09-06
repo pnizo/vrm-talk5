@@ -6,14 +6,7 @@ export class VoiceManager {
 
     // Get character voice settings from scenario
     getCharacterVoiceSettings(character) {
-        if (this.vrmTalkSystem.currentScenario?.characters?.[character]?.voice) {
-            const voice = this.vrmTalkSystem.currentScenario.characters[character].voice;
-            return {
-                speakerId: voice.speaker_id || 0,
-                speed: voice.speed || 1.0
-            };
-        }
-        return { speakerId: 0, speed: 1.0 };
+        return this._getCharacterVoiceConfig(character);
     }
 
     async buildVoiceCache() {
@@ -38,14 +31,7 @@ export class VoiceManager {
                 for (const scene of this.vrmTalkSystem.currentScenario.scenes) {
                     if (scene.speaker && scene.text) {
                         // Get character voice settings
-                        const character = this.vrmTalkSystem.currentScenario.characters[scene.speaker];
-                        let speakerId = 0;
-                        let speed = 1.0;
-                        
-                        if (character && character.voice) {
-                            speakerId = character.voice.speaker_id || 0;
-                            speed = character.voice.speed || 1.0;
-                        }
+                        const { speakerId, speed } = this._getCharacterVoiceConfig(scene.speaker);
                         
                         voiceTasks.push({
                             text: scene.text,
@@ -65,40 +51,18 @@ export class VoiceManager {
 
             // Process each voice task
             for (const task of voiceTasks) {
-                try {
-                    // Check if already in cache
-                    const filename = await this.vrmTalkSystem.voiceSynthesizer.generateVoiceFilename(task.speakerId, task.speed, task.text);
-                    const isInCache = await this.vrmTalkSystem.voiceSynthesizer.checkCachedVoice(filename);
-                    if (isInCache) {
-                        skipped++;
-                        console.log(`Skipped (already cached): "${task.text}"`);
-                        continue;
-                    }
-
-                    console.log(`Processing: "${task.text}" (speaker: ${task.speakerId}, speed: ${task.speed})`);
-                    
-                    // Synthesize and cache the voice
-                    await this.vrmTalkSystem.voiceSynthesizer.synthesizeVoice(task.text, task.speakerId, task.speed);
-                    processed++;
-                    
-                    // Update status
-                    this.vrmTalkSystem.updateStatus(`Building voice cache... ${processed}/${voiceTasks.length}`, 'loading');
-                    
-                    // Small delay to prevent overwhelming the API
-                    await new Promise(resolve => setTimeout(resolve, 100));
-                    
-                } catch (error) {
-                    console.error(`Failed to process voice task for "${task.text}":`, error);
-                    failed++;
-                }
+                const result = await this._processVoiceTask(task, processed, voiceTasks.length);
+                
+                if (result.processed) processed++;
+                if (result.skipped) skipped++;
+                if (result.failed) failed++;
             }
 
             this.vrmTalkSystem.updateStatus(`Voice cache built: ${processed} processed, ${skipped} skipped, ${failed} failed`, 'ready');
             console.log(`Voice cache build complete: ${processed} processed, ${skipped} skipped, ${failed} failed`);
 
         } catch (error) {
-            this.vrmTalkSystem.updateStatus('Error building voice cache: ' + error.message, 'error');
-            console.error('Error building voice cache:', error);
+            this._updateStatusWithError('building voice cache', error);
         }
     }
 
@@ -113,16 +77,14 @@ export class VoiceManager {
             console.log('Voice cache cleared successfully');
             
         } catch (error) {
-            this.vrmTalkSystem.updateStatus('Error clearing voice cache: ' + error.message, 'error');
-            console.error('Error clearing voice cache:', error);
+            this._updateStatusWithError('clearing voice cache', error);
         }
     }
 
     setCharacterExpression(speaker, expression, intensity = 1.0) {
-        const vrm = speaker === 'character_a' ? this.vrmTalkSystem.vrmA : this.vrmTalkSystem.vrmB;
+        const { vrm } = this._getCharacterObjects(speaker);
         if (vrm && this.vrmTalkSystem.facialAnimation) {
             this.vrmTalkSystem.facialAnimation.transitionToExpression(vrm, expression, 0.3);
-        } else {
         }
     }
 
@@ -130,8 +92,7 @@ export class VoiceManager {
     async playVoiceWithLipSync(text, speakerId = 0, speed = 1.0, speaker = 'character_a') {
         console.log(`Playing voice with lip-sync: "${text}" (speaker: ${speakerId}, character: ${speaker})`);
         
-        const vrm = speaker === 'character_a' ? this.vrmTalkSystem.vrmA : this.vrmTalkSystem.vrmB;
-        const lipSync = speaker === 'character_a' ? this.vrmTalkSystem.lipSyncA : this.vrmTalkSystem.lipSyncB;
+        const { vrm, lipSync } = this._getCharacterObjects(speaker);
         
         if (!vrm || !lipSync) {
             console.warn('VRM or LipSync system not available');
@@ -168,85 +129,134 @@ export class VoiceManager {
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
             const decodedAudio = await audioContext.decodeAudioData(audioBuffer.slice(0));
             
-            // Create audio element for lip-sync analysis
-            const audioBlob = new Blob([audioBuffer], { type: 'audio/wav' });
-            const audioUrl = URL.createObjectURL(audioBlob);
-            const audioElement = new Audio(audioUrl);
+            // Setup audio playback
+            const { audioElement, audioUrl } = await this._setupAudioPlayback(audioBuffer);
             
             // Connect audio for analysis
             const connected = lipSync.connectAudioSource(audioElement);
             
             if (connected) {
-                // Start lip-sync analysis
+                // Start lip-sync analysis and play audio
                 lipSync.startAnalysis(vrm);
-                
-                // Play audio
                 audioElement.play();
                 
-                // Wait for playback to complete
-                return new Promise((resolve) => {
-                    audioElement.addEventListener('ended', () => {
-                        // Stop analysis and clean up
-                        lipSync.stopAnalysis();
-                        URL.revokeObjectURL(audioUrl);
-                        resolve();
-                    });
-                    
-                    audioElement.addEventListener('error', (e) => {
-                        console.error('Audio playback error:', e);
-                        lipSync.stopAnalysis();
-                        URL.revokeObjectURL(audioUrl);
-                        resolve();
-                    });
-                });
+                // Wait for playback to complete with lip-sync
+                return this._createAudioPromise(audioElement, audioUrl, lipSync, true);
             } else {
                 // Fallback without lip-sync
                 console.warn('Could not connect audio for lip-sync, playing without lip-sync');
                 audioElement.play();
                 
-                return new Promise((resolve) => {
-                    audioElement.addEventListener('ended', () => {
-                        URL.revokeObjectURL(audioUrl);
-                        resolve();
-                    });
-                    
-                    audioElement.addEventListener('error', (e) => {
-                        console.error('Audio playback error:', e);
-                        URL.revokeObjectURL(audioUrl);
-                        resolve();
-                    });
-                });
+                return this._createAudioPromise(audioElement, audioUrl, null, false);
             }
             
         } catch (error) {
             console.error('Error in playAudioWithLipSync:', error);
             // Fallback to regular voice playback
-            return this.vrmTalkSystem.voiceSynthesizer.playVoice(audioBuffer);
+            return this._fallbackToVoicePlayback(audioBuffer);
         }
     }
 
     // Recording時のリップシンク付き音声再生（統一されたメソッド）
     async playVoiceWithLipSyncForRecording(audioBuffer, speaker) {
-        const vrm = speaker === 'character_a' ? this.vrmTalkSystem.vrmA : this.vrmTalkSystem.vrmB;
-        const lipSync = speaker === 'character_a' ? this.vrmTalkSystem.lipSyncA : this.vrmTalkSystem.lipSyncB;
+        const { vrm, lipSync } = this._getCharacterObjects(speaker);
         
         if (!vrm || !lipSync) {
-            // Fallback to regular voice playback
-            return this.vrmTalkSystem.voiceSynthesizer.playVoice(audioBuffer);
+            return this._fallbackToVoicePlayback(audioBuffer);
         }
 
         try {
             console.log(`Starting recording lip-sync playback for ${speaker}`);
-            
-            // Use the same method as normal playback for consistency
             return await this.playAudioWithLipSync(audioBuffer, vrm, lipSync);
-            
         } catch (error) {
             console.error('Error in playVoiceWithLipSyncForRecording:', error);
-            // Fallback to regular audio playback
-            if (audioBuffer) {
-                return this.vrmTalkSystem.voiceSynthesizer.playVoice(audioBuffer);
-            }
+            return this._fallbackToVoicePlayback(audioBuffer);
         }
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _getCharacterObjects(speaker) {
+        const isCharacterA = speaker === 'character_a';
+        return {
+            vrm: isCharacterA ? this.vrmTalkSystem.vrmA : this.vrmTalkSystem.vrmB,
+            lipSync: isCharacterA ? this.vrmTalkSystem.lipSyncA : this.vrmTalkSystem.lipSyncB
+        };
+    }
+
+    _getCharacterVoiceConfig(character) {
+        if (this.vrmTalkSystem.currentScenario?.characters?.[character]?.voice) {
+            const voice = this.vrmTalkSystem.currentScenario.characters[character].voice;
+            return {
+                speakerId: voice.speaker_id || 0,
+                speed: voice.speed || 1.0
+            };
+        }
+        return { speakerId: 0, speed: 1.0 };
+    }
+
+    _fallbackToVoicePlayback(audioBuffer) {
+        if (audioBuffer) {
+            return this.vrmTalkSystem.voiceSynthesizer.playVoice(audioBuffer);
+        }
+        return Promise.resolve();
+    }
+
+    async _setupAudioPlayback(audioBuffer) {
+        const audioBlob = new Blob([audioBuffer], { type: 'audio/wav' });
+        const audioUrl = URL.createObjectURL(audioBlob);
+        const audioElement = new Audio(audioUrl);
+        return { audioElement, audioUrl };
+    }
+
+    _createAudioPromise(audioElement, audioUrl, lipSync = null, withLipSync = false) {
+        return new Promise((resolve) => {
+            const cleanup = () => {
+                if (withLipSync && lipSync) {
+                    lipSync.stopAnalysis();
+                }
+                URL.revokeObjectURL(audioUrl);
+                resolve();
+            };
+
+            audioElement.addEventListener('ended', cleanup);
+            audioElement.addEventListener('error', (e) => {
+                console.error('Audio playback error:', e);
+                cleanup();
+            });
+        });
+    }
+
+    async _processVoiceTask(task, processed, total) {
+        try {
+            // Check if already in cache
+            const filename = await this.vrmTalkSystem.voiceSynthesizer.generateVoiceFilename(task.speakerId, task.speed, task.text);
+            const isInCache = await this.vrmTalkSystem.voiceSynthesizer.checkCachedVoice(filename);
+            
+            if (isInCache) {
+                console.log(`Skipped (already cached): "${task.text}"`);
+                return { processed: false, skipped: true, failed: false };
+            }
+
+            console.log(`Processing: "${task.text}" (speaker: ${task.speakerId}, speed: ${task.speed})`);
+            
+            // Synthesize and cache the voice
+            await this.vrmTalkSystem.voiceSynthesizer.synthesizeVoice(task.text, task.speakerId, task.speed);
+            
+            // Update status
+            this.vrmTalkSystem.updateStatus(`Building voice cache... ${processed + 1}/${total}`, 'loading');
+            
+            // Small delay to prevent overwhelming the API
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
+            return { processed: true, skipped: false, failed: false };
+        } catch (error) {
+            console.error(`Failed to process voice task for "${task.text}":`, error);
+            return { processed: false, skipped: false, failed: true };
+        }
+    }
+
+    _updateStatusWithError(operation, error) {
+        this.vrmTalkSystem.updateStatus(`Error ${operation}: ${error.message}`, 'error');
+        console.error(`Error ${operation}:`, error);
     }
 }

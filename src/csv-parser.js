@@ -51,66 +51,36 @@ export class CSVParser {
             switch (row.command) {
                 case 'nop':
                     scene.type = 'wait';
-                    if (row.pause_after) {
-                        scene.duration = parseFloat(row.pause_after);
-                    } else {
-                        scene.duration = 0; // Default 0 seconds for nop command
-                    }
+                    scene.duration = this._parseFloatOrDefault(row.pause_after, 0);
                     break;
                     
                 case 'talk':
-                    if (row.target) scene.speaker = row.target;
-                    if (row.text) {
-                        // Handle escaped newlines and backslashes
-                        scene.text = row.text.replace(/\\n/g, '\n');
-                    }
-                    if (row.animation) scene.animation = row.animation;
-                    if (row.expression) scene.expression = row.expression;
-                    if (row.font_type) scene.font_type = row.font_type;
-                    
-                    // Handle pause_after
-                    if (row.pause_after) {
-                        scene.pause_after = parseFloat(row.pause_after);
-                    } else {
-                        scene.pause_after = 0.5; // Default 0.5 seconds for talk command
-                    }
+                    this._buildTalkScene(scene, row, 0.5);
                     break;
                     
                 case 'talk_nowait':
-                    if (row.target) scene.speaker = row.target;
-                    if (row.text) {
-                        // Handle escaped newlines and backslashes
-                        scene.text = row.text.replace(/\\n/g, '\n');
-                    }
-                    if (row.animation) scene.animation = row.animation;
-                    if (row.expression) scene.expression = row.expression;
-                    if (row.font_type) scene.font_type = row.font_type;
-                    
-                    // Handle pause_after for timing-based transitions
-                    scene.pause_after = row.pause_after ? parseFloat(row.pause_after) : 0;
+                    this._buildTalkScene(scene, row, 0);
                     break;
                     
                 case 'camera':
                     scene.type = 'camera';
-                    if (row.target) scene.camera_focus = row.target;
-                    if (row.pause_after) {
-                        scene.pause_after = parseFloat(row.pause_after);
-                    }
+                    this._setIfExists(scene, 'camera_focus', row.target);
+                    this._setPauseAfter(scene, row.pause_after);
                     break;
                     
                 case 'media_add':
                     scene.type = 'media_add';
                     scene.media_type = row.target; // movie, image, text_0, text_1, text_2
-                    if (row.text) scene.content = row.text;
-                    if (row.scale) scene.scale = parseFloat(row.scale);
-                    if (row.offset_x) scene.offset_x = parseFloat(row.offset_x);
-                    if (row.offset_y) scene.offset_y = parseFloat(row.offset_y);
-                    if (row.font_type) scene.font_type = row.font_type;
+                    this._setIfExists(scene, 'content', row.text);
+                    this._setFloatIfExists(scene, 'scale', row.scale);
+                    this._setFloatIfExists(scene, 'offset_x', row.offset_x);
+                    this._setFloatIfExists(scene, 'offset_y', row.offset_y);
+                    this._setIfExists(scene, 'font_type', row.font_type);
                     break;
                     
                 case 'media_del':
                     scene.type = 'media_del';
-                    scene.media_type = row.target; // movie, image, text_0, text_1, text_2
+                    scene.media_type = row.target;
                     break;
                     
                 case 'media_clear':
@@ -119,9 +89,9 @@ export class CSVParser {
                     
                 case 'sound':
                     scene.type = 'sound';
-                    if (row.text) scene.sound_file = row.text; // Sound file path specified in text column
-                    scene.volume_scale = row.scale ? parseFloat(row.scale) : 0.5; // Default volume: 0.5 (50%)
-                    scene.pause_after = row.pause_after ? parseFloat(row.pause_after) : 0;
+                    this._setIfExists(scene, 'sound_file', row.text);
+                    scene.volume_scale = this._parseFloatOrDefault(row.scale, 0.5);
+                    scene.pause_after = this._parseFloatOrDefault(row.pause_after, 0);
                     break;
                     
                 default:
@@ -137,6 +107,44 @@ export class CSVParser {
             description: 'Scenario loaded from CSV file',
             scenes: scenes
         };
+    }
+    
+    // Helper methods for reducing code duplication
+    static _buildTalkScene(scene, row, defaultPauseAfter) {
+        this._setIfExists(scene, 'speaker', row.target);
+        if (row.text) {
+            scene.text = this._processText(row.text);
+        }
+        this._setIfExists(scene, 'animation', row.animation);
+        this._setIfExists(scene, 'expression', row.expression);
+        this._setIfExists(scene, 'font_type', row.font_type);
+        scene.pause_after = this._parseFloatOrDefault(row.pause_after, defaultPauseAfter);
+    }
+    
+    static _processText(text) {
+        return text.replace(/\\n/g, '\n');
+    }
+    
+    static _setIfExists(target, key, value) {
+        if (value) {
+            target[key] = value;
+        }
+    }
+    
+    static _setFloatIfExists(target, key, value) {
+        if (value) {
+            target[key] = parseFloat(value);
+        }
+    }
+    
+    static _parseFloatOrDefault(value, defaultValue) {
+        return value ? parseFloat(value) : defaultValue;
+    }
+    
+    static _setPauseAfter(scene, pauseAfterValue) {
+        if (pauseAfterValue) {
+            scene.pause_after = parseFloat(pauseAfterValue);
+        }
     }
     
     static _parseCSVLine(line) {

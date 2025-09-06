@@ -111,20 +111,34 @@ media_add,movie,1.2,,,, sample.mp4,,,
 ```
 vrm-talk5/
 ├── src/
-│   ├── main.js                    # メインアプリケーション
-│   ├── voice-synthesizer.js       # VOICEVOX音声合成
-│   ├── telop-system.js           # テロップ表示システム
-│   ├── media-display-system.js   # 3Dメディア表示
-│   └── vrma-loader.js            # VRMAアニメーション処理
-├── assets/                       # リソースファイル
-├── initial_setting.json          # システム設定
-├── test_talk_nowait.csv          # サンプルCSVシナリオ
-├── MANUAL_INITIAL_SETTING.md     # 設定マニュアル
-├── MANUAL_CSV_SCENARIO.md        # シナリオマニュアル
-├── index.html                    # HTMLページ
-├── package.json                  # Node.js設定
-├── vite.config.js               # Vite設定
-└── README.md                    # このファイル
+│   ├── main.js                     # メインアプリケーション（リファクタリング済み）
+│   ├── animation-manager.js        # アニメーション管理システム
+│   ├── asset-loader.js            # アセット読み込み管理
+│   ├── camera-controller.js       # カメラ制御システム
+│   ├── csv-parser.js              # CSVパーサー
+│   ├── facial-animation.js        # 表情アニメーション
+│   ├── font-loader.js             # フォント読み込み管理
+│   ├── lip-sync.js                # リップシンク制御
+│   ├── media-display-system.js    # 3Dメディア表示（リファクタリング済み）
+│   ├── recording-manager.js       # 録画管理システム（リファクタリング済み）
+│   ├── scene-executor.js          # シーン実行エンジン（リファクタリング済み）
+│   ├── telop-system.js            # テロップ表示システム（リファクタリング済み）
+│   ├── ui-manager.js              # UI管理システム（リファクタリング済み）
+│   ├── voice-manager.js           # 音声管理システム（リファクタリング済み）
+│   ├── voicevox-synthesizer.js    # VOICEVOX音声合成（リファクタリング済み）
+│   ├── vrm-animation-player.js    # VRMアニメーション再生（リファクタリング済み）
+│   └── vrm-loader.js              # VRMローダー（リファクタリング済み）
+├── assets/                        # リソースファイル
+├── scenario/                      # シナリオファイル
+├── initial_setting.json           # システム設定
+├── MANUAL_INITIAL_SETTING.md      # 設定マニュアル
+├── MANUAL_CSV_SCENARIO.md         # シナリオマニュアル
+├── dictionary_readme.md           # 辞書機能マニュアル
+├── requirements.md                # 技術仕様書
+├── index.html                     # HTMLページ
+├── package.json                   # Node.js設定
+├── vite.config.js                # Vite設定
+└── README.md                     # このファイル
 ```
 
 ## 技術スタック
@@ -134,6 +148,34 @@ vrm-talk5/
 - **@pixiv/three-vrm-animation**: VRMAアニメーション
 - **VOICEVOX**: 音声合成エンジン
 - **Vite**: 開発・ビルドツール
+
+## コード品質改善
+
+### 最新のリファクタリング成果
+
+全てのJavaScriptモジュールに対して包括的なコードリファクタリングを実施しました：
+
+#### 実施内容
+- **未使用関数の削除**: 全モジュールで不要なコードを除去
+- **重複ロジックの統合**: DRY原則に基づく重複コード削除
+- **ヘルパーメソッド化**: 共通処理を再利用可能な形式に分離
+
+#### 主要改善ポイント
+- **main.js**: 9個のヘルパーメソッドでボタン管理・キャラクター設定・UI処理を統合
+- **recording-manager.js**: 録画制御の共通処理を8個のヘルパーメソッドに分離
+- **scene-executor.js**: executeMediaAdd()を76行から3行に圧縮
+- **telop-system.js**: フォント・テクスチャ処理を15個のヘルパーメソッドで統合
+- **voice-manager.js**: キャラクター判定・音声処理の統合化
+- **vrm-animation-player.js**: 呼吸アニメーション・T-pose管理の最適化
+- **vrm-loader.js**: SpringBone設定・VRM初期化処理の統合
+
+#### 技術的メリット
+- **保守性向上**: 重複コード除去により保守コストを削減
+- **可読性改善**: 機能別のヘルパーメソッドで処理が明確化
+- **拡張性強化**: 再利用可能なコンポーネント設計
+- **バグ削減**: 統合されたロジックによる動作の一貫性確保
+
+すべての外部インターフェースは保持されており、既存機能への影響はありません。
 
 ## カスタマイズ
 

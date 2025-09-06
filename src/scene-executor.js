@@ -78,7 +78,9 @@ export class SceneExecutor {
 
         // Handle camera focus
         if (this.vrmTalkSystem.cameraController) {
-            this.vrmTalkSystem.cameraController.setCameraFocus(scene.camera_focus, this.vrmTalkSystem.currentScenario?.camera_sequences);
+            // Use pause_after as camera movement duration if specified
+            const cameraDuration = scene.pause_after || 1.0;
+            this.vrmTalkSystem.cameraController.setCameraFocus(scene.camera_focus, this.vrmTalkSystem.currentScenario?.camera_sequences, cameraDuration);
         }
         
         // Handle telop font settings if specified
@@ -97,9 +99,8 @@ export class SceneExecutor {
         
         // Handle camera command
         if (scene.type === 'camera') {
-            if (scene.pause_after) {
-                await this.wait(scene.pause_after);
-            }
+            // For camera commands, pause_after is used as movement duration, not wait time
+            // The camera transition itself handles the timing
             return;
         }
         
@@ -134,33 +135,8 @@ export class SceneExecutor {
         }
         
         // Get character voice settings with ID mapping
-        let characterKey = scene.speaker;
-        
-        // Try direct match first
-        if (this.vrmTalkSystem.currentScenario.characters && this.vrmTalkSystem.currentScenario.characters[scene.speaker]) {
-            characterKey = scene.speaker;
-        } else {
-            // Try common mappings
-            const mappings = {
-                'char_a': 'character_a',
-                'char_b': 'character_b',
-                'character_a': 'character_a',
-                'character_b': 'character_b',
-                'A': 'character_a',
-                'B': 'character_b'
-            };
-            
-            characterKey = mappings[scene.speaker] || scene.speaker;
-        }
-        
-        const character = this.vrmTalkSystem.currentScenario.characters[characterKey];
-        let speakerId = 0;
-        let speed = 1.0;
-        
-        if (character && character.voice) {
-            speakerId = character.voice.speaker_id || 0;
-            speed = character.voice.speed || 1.0;
-        }
+        const characterKey = this._resolveCharacterKey(scene.speaker);
+        const { speakerId, speed } = this._getVoiceSettings(characterKey);
         
         // Start animation and voice synthesis in parallel
         const animationPromises = [];
@@ -235,136 +211,11 @@ export class SceneExecutor {
     }
 
     async executeMediaAdd(scene) {
-        try {
-            console.log('Executing media_add:', scene);
-            
-            let success = false;
-            
-            switch (scene.media_type) {
-                case 'movie':
-                    if (scene.content) {
-                        // Load video file
-                        const videoBlob = await this.vrmTalkSystem.assetLoader.loadMediaFile(scene.content);
-                        const options = {
-                            scale: scene.scale || 1.0,
-                            offsetX: scene.offset_x || 0,
-                            offsetY: scene.offset_y || 0,
-                            autoplay: true,
-                            loop: scene.loop || false
-                        };
-                        
-                        success = await this.vrmTalkSystem.mediaDisplaySystem.addVideoDisplayFromBlob(videoBlob, options);
-                        if (success) {
-                            this.vrmTalkSystem.uiManager.updateMediaDisplayList();
-                            this.vrmTalkSystem.uiManager.updateVideoControls();
-                        }
-                    }
-                    break;
-                    
-                case 'image':
-                    if (scene.content) {
-                        // Load image file
-                        const imageBlob = await this.vrmTalkSystem.assetLoader.loadMediaFile(scene.content);
-                        const options = {
-                            scale: scene.scale || 1.0,
-                            offsetX: scene.offset_x || 0,
-                            offsetY: scene.offset_y || 0
-                        };
-                        
-                        success = await this.vrmTalkSystem.mediaDisplaySystem.addImageDisplayFromBlob(imageBlob, options);
-                        if (success) {
-                            this.vrmTalkSystem.uiManager.updateMediaDisplayList();
-                        }
-                    }
-                    break;
-                    
-                case 'text_0':
-                case 'text_1':  
-                case 'text_2':
-                    if (scene.content) {
-                        const options = {
-                            fontType: scene.font_type,
-                            offsetX: scene.offset_x || 0,
-                            offsetY: scene.offset_y || 0,
-                            textId: scene.media_type // Use media_type (e.g., 'text_0') as ID
-                        };
-                        
-                        try {
-                            success = await this.vrmTalkSystem.mediaDisplaySystem.addTextDisplay(scene.content, options);
-                            if (success) {
-                                this.vrmTalkSystem.uiManager.updateMediaDisplayList();
-                            }
-                        } catch (error) {
-                            console.error('Error adding text display in scene:', error);
-                            success = null;
-                        }
-                    }
-                    break;
-                    
-                default:
-                    console.warn(`Unknown media type: ${scene.media_type}`);
-            }
-            
-            console.log(`Media add ${success ? 'successful' : 'failed'} for type: ${scene.media_type}`);
-            
-        } catch (error) {
-            console.error('Error in executeMediaAdd:', error);
-        }
+        await this._executeMediaOperation(scene, 'media_add');
     }
 
     async executeMediaDel(scene) {
-        try {
-            console.log('Executing media_del:', scene);
-            
-            let success = false;
-            
-            switch (scene.media_type) {
-                case 'movie':
-                    success = this.vrmTalkSystem.mediaDisplaySystem.removeVideoDisplay();
-                    if (success) {
-                        this.vrmTalkSystem.uiManager.updateMediaDisplayList();
-                        this.vrmTalkSystem.uiManager.updateVideoControls();
-                    }
-                    break;
-                    
-                case 'image':
-                    success = this.vrmTalkSystem.mediaDisplaySystem.removeImageDisplay();
-                    if (success) {
-                        this.vrmTalkSystem.uiManager.updateMediaDisplayList();
-                    }
-                    break;
-                    
-                case 'text_0':
-                case 'text_1':
-                case 'text_2':
-                    const textId = scene.media_type; // Use media_type directly (e.g., 'text_0')
-                    console.log(`Attempting to delete text display ID: ${textId}`);
-                    
-                    // Check if the text display exists before attempting to remove
-                    const existingDisplays = this.vrmTalkSystem.mediaDisplaySystem.textDisplays;
-                    console.log(`Existing text displays:`, Array.from(existingDisplays.keys()));
-                    
-                    if (existingDisplays.has(textId)) {
-                        success = this.vrmTalkSystem.mediaDisplaySystem.removeTextDisplay(textId);
-                        console.log(`Text display ${textId} removal result: ${success}`);
-                        if (success) {
-                            this.vrmTalkSystem.uiManager.updateMediaDisplayList();
-                        }
-                    } else {
-                        console.warn(`Text display ID ${textId} does not exist, cannot delete`);
-                        success = false;
-                    }
-                    break;
-                    
-                default:
-                    console.warn(`Unknown media type for deletion: ${scene.media_type}`);
-            }
-            
-            console.log(`Media delete ${success ? 'successful' : 'failed'} for type: ${scene.media_type}`);
-            
-        } catch (error) {
-            console.error('Error in executeMediaDel:', error);
-        }
+        await this._executeMediaOperation(scene, 'media_del');
     }
 
     async executeMediaClear(scene) {
@@ -459,25 +310,12 @@ export class SceneExecutor {
                 
                 audio.addEventListener('ended', () => {
                     console.log(`Sound finished: ${scene.sound_file}`);
-                    URL.revokeObjectURL(soundUrl);
-                    this.activeSounds.delete(audio);
-                    
-                    // Clean up Web Audio API context if used
-                    if (audioContext && audioContext.state !== 'closed') {
-                        audioContext.close().catch(err => console.warn('Error closing audio context:', err));
-                    }
+                    this._cleanupAudioResources(soundUrl, audioContext, audio);
                 });
                 
                 audio.addEventListener('error', (error) => {
                     console.error(`Error playing sound ${scene.sound_file}:`, error);
-                    URL.revokeObjectURL(soundUrl);
-                    this.activeSounds.delete(audio);
-                    
-                    // Clean up Web Audio API context if used
-                    if (audioContext && audioContext.state !== 'closed') {
-                        audioContext.close().catch(err => console.warn('Error closing audio context:', err));
-                    }
-                    
+                    this._cleanupAudioResources(soundUrl, audioContext, audio);
                     reject(error);
                 });
                 
@@ -520,6 +358,155 @@ export class SceneExecutor {
         } catch (error) {
             console.warn('Error waiting for fonts to be ready:', error);
             // Continue anyway - don't block scenario execution
+        }
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _resolveCharacterKey(speaker) {
+        // Try direct match first
+        if (this.vrmTalkSystem.currentScenario.characters && this.vrmTalkSystem.currentScenario.characters[speaker]) {
+            return speaker;
+        }
+        
+        // Try common mappings
+        const mappings = {
+            'char_a': 'character_a',
+            'char_b': 'character_b',
+            'character_a': 'character_a',
+            'character_b': 'character_b',
+            'A': 'character_a',
+            'B': 'character_b'
+        };
+        
+        return mappings[speaker] || speaker;
+    }
+
+    _getVoiceSettings(characterKey) {
+        const character = this.vrmTalkSystem.currentScenario.characters[characterKey];
+        let speakerId = 0;
+        let speed = 1.0;
+        
+        if (character && character.voice) {
+            speakerId = character.voice.speaker_id || 0;
+            speed = character.voice.speed || 1.0;
+        }
+        
+        return { speakerId, speed };
+    }
+
+    _updateMediaUI(success, mediaType) {
+        if (success) {
+            this.vrmTalkSystem.uiManager.updateMediaDisplayList();
+            if (mediaType === 'movie') {
+                this.vrmTalkSystem.uiManager.updateVideoControls();
+            }
+        }
+    }
+
+    _createMediaOptions(scene) {
+        return {
+            scale: scene.scale || 1.0,
+            offsetX: scene.offset_x || 0,
+            offsetY: scene.offset_y || 0,
+            ...(scene.media_type === 'movie' && {
+                autoplay: true,
+                loop: scene.loop || false
+            }),
+            ...(scene.media_type?.startsWith('text') && {
+                fontType: scene.font_type,
+                textId: scene.media_type
+            })
+        };
+    }
+
+    async _executeMediaOperation(scene, operation) {
+        try {
+            console.log(`Executing ${operation}:`, scene);
+            let success = false;
+            
+            switch (scene.media_type) {
+                case 'movie':
+                    success = await this._handleMovieOperation(scene, operation);
+                    break;
+                case 'image':
+                    success = await this._handleImageOperation(scene, operation);
+                    break;
+                case 'text_0':
+                case 'text_1':
+                case 'text_2':
+                    success = await this._handleTextOperation(scene, operation);
+                    break;
+                default:
+                    console.warn(`Unknown media type: ${scene.media_type}`);
+            }
+            
+            this._updateMediaUI(success, scene.media_type);
+            console.log(`Media ${operation} ${success ? 'successful' : 'failed'} for type: ${scene.media_type}`);
+            
+        } catch (error) {
+            console.error(`Error in execute${operation}:`, error);
+        }
+    }
+
+    async _handleMovieOperation(scene, operation) {
+        if (operation === 'media_add' && scene.content) {
+            const videoBlob = await this.vrmTalkSystem.assetLoader.loadMediaFile(scene.content);
+            const options = this._createMediaOptions(scene);
+            return await this.vrmTalkSystem.mediaDisplaySystem.addVideoDisplayFromBlob(videoBlob, options);
+        } else if (operation === 'media_del') {
+            return this.vrmTalkSystem.mediaDisplaySystem.removeVideoDisplay();
+        }
+        return false;
+    }
+
+    async _handleImageOperation(scene, operation) {
+        if (operation === 'media_add' && scene.content) {
+            const imageBlob = await this.vrmTalkSystem.assetLoader.loadMediaFile(scene.content);
+            const options = this._createMediaOptions(scene);
+            return await this.vrmTalkSystem.mediaDisplaySystem.addImageDisplayFromBlob(imageBlob, options);
+        } else if (operation === 'media_del') {
+            return this.vrmTalkSystem.mediaDisplaySystem.removeImageDisplay();
+        }
+        return false;
+    }
+
+    async _handleTextOperation(scene, operation) {
+        const textId = scene.media_type;
+        
+        if (operation === 'media_add' && scene.content) {
+            const options = this._createMediaOptions(scene);
+            try {
+                return await this.vrmTalkSystem.mediaDisplaySystem.addTextDisplay(scene.content, options);
+            } catch (error) {
+                console.error('Error adding text display in scene:', error);
+                return false;
+            }
+        } else if (operation === 'media_del') {
+            const existingDisplays = this.vrmTalkSystem.mediaDisplaySystem.textDisplays;
+            console.log(`Attempting to delete text display ID: ${textId}`);
+            console.log(`Existing text displays:`, Array.from(existingDisplays.keys()));
+            
+            if (existingDisplays.has(textId)) {
+                const success = this.vrmTalkSystem.mediaDisplaySystem.removeTextDisplay(textId);
+                console.log(`Text display ${textId} removal result: ${success}`);
+                return success;
+            } else {
+                console.warn(`Text display ID ${textId} does not exist, cannot delete`);
+                return false;
+            }
+        }
+        return false;
+    }
+
+    _cleanupAudioResources(soundUrl, audioContext, audio = null) {
+        if (soundUrl) {
+            URL.revokeObjectURL(soundUrl);
+        }
+        if (audio) {
+            this.activeSounds.delete(audio);
+        }
+        if (audioContext && audioContext.state !== 'closed') {
+            audioContext.close().catch(err => console.warn('Error closing audio context:', err));
         }
     }
 

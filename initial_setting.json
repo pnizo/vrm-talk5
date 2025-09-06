@@ -52,7 +52,8 @@
       "style": "normal",
       "color": "#FFEFEF",
       "border_color": "#7F2F2F",
-      "border_width": 4
+      "border_width": 4,
+      "line_height": 1.2
     },
     "b": {
       "family": "Shippori Antique",
@@ -60,7 +61,8 @@
       "style": "normal",
       "color": "#EFFFEF",
       "border_color": "#1F4F1F",
-      "border_width": 4
+      "border_width": 4,
+      "line_height": 1.2
     },
     "back_72_y": {
       "family": "Yuji Boku",
@@ -68,7 +70,9 @@
       "style": "normal",
       "color": "#FFFF3f",
       "border_color": "#00000F",
-      "border_width": 6
+      "border_width": 6,
+      "align": "center",
+      "line_spacing": -20
     },
     "back_144_w": {
       "family": "Yuji Boku",
@@ -76,7 +80,9 @@
       "style": "normal",
       "color": "#00000F",
       "border_color": "#dddddd",
-      "border_width": 8
+      "border_width": 8,
+      "align": "center",
+      "line_spacing": -30
     }
   },
   "camera_sequences": {

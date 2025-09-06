@@ -76,35 +76,7 @@ export class VRMAPlayer {
             const vrma = await vrmaLoader.load(vrmaUrl);
             
             this.currentVRMA = vrma;
-            
-            // Stop current animation if playing
-            if (this.currentAction) {
-                this.currentAction.fadeOut(fadeDuration);
-            }
-
-            // Create new action from VRMA animations with bone retargeting
-            if (vrma.animations.length > 0) {
-                const clip = vrma.animations[0];
-                
-                // Try to retarget animation to VRM bones
-                const retargetedClip = this.retargetAnimationToVRM(clip);
-                const finalClip = retargetedClip || clip;
-                
-                const action = this.mixer.clipAction(finalClip);
-                
-                action.reset();
-                action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
-                action.clampWhenFinished = !loop;
-                
-                if (fadeDuration > 0) {
-                    action.fadeIn(fadeDuration);
-                }
-                
-                action.play();
-                this.currentAction = action;
-                
-                return action;
-            }
+            return this._playVRMAAnimation(vrma, loop, fadeDuration);
             
         } catch (error) {
             console.error('Error loading VRMA:', error);
@@ -113,37 +85,11 @@ export class VRMAPlayer {
     }
 
     playVRMADirectly(vrma, loop = false, fadeDuration = 0.5) {
-        if (!vrma || !vrma.animations || vrma.animations.length === 0) {
-            console.warn('No animation data to play');
+        if (!this._validateVRMAData(vrma)) {
             return null;
         }
-
-        // Stop current animation if playing
-        if (this.currentAction) {
-            this.currentAction.fadeOut(fadeDuration);
-        }
-
-        const clip = vrma.animations[0];
         
-        // Try to retarget animation to VRM bones
-        const retargetedClip = this.retargetAnimationToVRM(clip);
-        const finalClip = retargetedClip || clip;
-        
-        const action = this.mixer.clipAction(finalClip);
-        
-        action.reset();
-        action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
-        action.clampWhenFinished = !loop;
-        
-        if (fadeDuration > 0) {
-            action.fadeIn(fadeDuration);
-        }
-        
-        action.play();
-        this.currentAction = action;
-        
-        console.log(`Playing animation: ${finalClip.name || 'unnamed'} (retargeted: ${retargetedClip ? 'yes' : 'no'})`);
-        return action;
+        return this._playVRMAAnimation(vrma, loop, fadeDuration);
     }
 
     retargetAnimationToVRM(originalClip) {
@@ -155,8 +101,118 @@ export class VRMAPlayer {
         const newTracks = [];
         const humanoid = this.vrm.humanoid;
 
-        // VRMボーン名からhumanoidボーン名へのマッピング
-        const vrmBoneMapping = {
+        const vrmBoneMapping = this._getVRMBoneMapping();
+
+        console.log(`Retargeting animation with ${originalClip.tracks.length} tracks`);
+
+        for (const track of originalClip.tracks) {
+            const retargetedTrack = this._processAnimationTrack(track, humanoid, vrmBoneMapping);
+            if (retargetedTrack) {
+                newTracks.push(retargetedTrack);
+            }
+        }
+
+        if (newTracks.length > 0) {
+            const retargetedClip = new THREE.AnimationClip(originalClip.name + '_retargeted', originalClip.duration, newTracks);
+            console.log(`Successfully retargeted animation with ${newTracks.length}/${originalClip.tracks.length} tracks`);
+            return retargetedClip;
+        }
+
+        console.warn('No tracks were successfully retargeted');
+        return null;
+    }
+
+    playIdleAnimation() {
+        // Create a simple idle animation if no VRMA is loaded
+        if (!this.currentVRMA) {
+            this.createIdleAnimation();
+        }
+    }
+
+    createIdleAnimation() {
+        const tracks = this._createIdleAnimationTracks();
+        
+        if (tracks.length > 0) {
+            const clip = new THREE.AnimationClip('idle', 2, tracks);
+            const action = this._createAnimationAction(clip, true, 0);
+            this.currentAction = action;
+        }
+    }
+
+    stopAnimation(fadeDuration = 0.5) {
+        if (this.currentAction) {
+            this.currentAction.fadeOut(fadeDuration);
+            this.currentAction = null;
+        }
+    }
+
+    update(deltaTime) {
+        if (this.mixer) {
+            this.mixer.update(deltaTime);
+        }
+    }
+
+    setAnimationSpeed(speed) {
+        if (this.mixer) {
+            this.mixer.timeScale = speed;
+        }
+    }
+
+    dispose() {
+        this._cleanupMixer();
+        this._resetState();
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _validateVRMAData(vrma) {
+        if (!vrma || !vrma.animations || vrma.animations.length === 0) {
+            console.warn('No animation data to play');
+            return false;
+        }
+        return true;
+    }
+
+    _playVRMAAnimation(vrma, loop, fadeDuration) {
+        if (!this._validateVRMAData(vrma)) {
+            return null;
+        }
+
+        this._stopCurrentAnimation(fadeDuration);
+        
+        const clip = vrma.animations[0];
+        const retargetedClip = this.retargetAnimationToVRM(clip);
+        const finalClip = retargetedClip || clip;
+        
+        const action = this._createAnimationAction(finalClip, loop, fadeDuration);
+        this.currentAction = action;
+        
+        console.log(`Playing animation: ${finalClip.name || 'unnamed'} (retargeted: ${retargetedClip ? 'yes' : 'no'})`);
+        return action;
+    }
+
+    _stopCurrentAnimation(fadeDuration) {
+        if (this.currentAction) {
+            this.currentAction.fadeOut(fadeDuration);
+        }
+    }
+
+    _createAnimationAction(clip, loop, fadeDuration) {
+        const action = this.mixer.clipAction(clip);
+        
+        action.reset();
+        action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
+        action.clampWhenFinished = !loop;
+        
+        if (fadeDuration > 0) {
+            action.fadeIn(fadeDuration);
+        }
+        
+        action.play();
+        return action;
+    }
+
+    _getVRMBoneMapping() {
+        return {
             // Standard humanoid bone names to VRM bone names
             'hips': 'hips',
             'spine': 'spine', 
@@ -185,66 +241,48 @@ export class VRMAPlayer {
             'rightFoot': 'rightFoot',
             'rightToes': 'rightToes'
         };
+    }
 
-        console.log(`Retargeting animation with ${originalClip.tracks.length} tracks`);
-
-        for (const track of originalClip.tracks) {
-            const trackName = track.name;
-            const parts = trackName.split('.');
+    _processAnimationTrack(track, humanoid, vrmBoneMapping) {
+        const trackName = track.name;
+        const parts = trackName.split('.');
+        
+        if (parts.length < 2) {
+            return null;
+        }
+        
+        const boneName = parts[0];
+        const property = parts[1];
+        
+        const targetBone = this._findTargetBone(boneName, humanoid, vrmBoneMapping);
+        
+        if (targetBone) {
+            const newTrackName = `${targetBone.name}.${property}`;
+            const newTrack = track.clone();
+            newTrack.name = newTrackName;
             
-            if (parts.length >= 2) {
-                const boneName = parts[0];
-                const property = parts[1];
-                
-                // Try to find the corresponding VRM bone
-                let targetBone = null;
-                
-                // First try direct mapping
-                if (vrmBoneMapping[boneName]) {
-                    targetBone = humanoid.getBoneNode(vrmBoneMapping[boneName]);
-                }
-                
-                // If not found, try to find by humanoid bone name directly
-                if (!targetBone) {
-                    targetBone = humanoid.getBoneNode(boneName);
-                }
-                
-                if (targetBone) {
-                    // Create new track with VRM bone's actual name
-                    const newTrackName = `${targetBone.name}.${property}`;
-                    const newTrack = track.clone();
-                    newTrack.name = newTrackName;
-                    newTracks.push(newTrack);
-                    
-                    console.log(`Mapped bone: ${boneName} -> ${targetBone.name}`);
-                } else {
-                    console.warn(`Could not find VRM bone for: ${boneName}`);
-                }
-            }
-        }
-
-        if (newTracks.length > 0) {
-            const retargetedClip = new THREE.AnimationClip(originalClip.name + '_retargeted', originalClip.duration, newTracks);
-            console.log(`Successfully retargeted animation with ${newTracks.length}/${originalClip.tracks.length} tracks`);
-            return retargetedClip;
-        }
-
-        console.warn('No tracks were successfully retargeted');
-        return null;
-    }
-
-    playIdleAnimation() {
-        // Create a simple idle animation if no VRMA is loaded
-        if (!this.currentVRMA) {
-            this.createIdleAnimation();
+            console.log(`Mapped bone: ${boneName} -> ${targetBone.name}`);
+            return newTrack;
+        } else {
+            console.warn(`Could not find VRM bone for: ${boneName}`);
+            return null;
         }
     }
 
-    createIdleAnimation() {
-        // Simple breathing animation for idle state
+    _findTargetBone(boneName, humanoid, vrmBoneMapping) {
+        // First try direct mapping
+        if (vrmBoneMapping[boneName]) {
+            const bone = humanoid.getBoneNode(vrmBoneMapping[boneName]);
+            if (bone) return bone;
+        }
+        
+        // If not found, try to find by humanoid bone name directly
+        return humanoid.getBoneNode(boneName);
+    }
+
+    _createIdleAnimationTracks() {
         const tracks = [];
         const times = [0, 1, 2];
-        const values = [0, 0.02, 0]; // Slight up/down movement
         
         // Create position track for subtle breathing
         if (this.vrm.humanoid) {
@@ -258,40 +296,18 @@ export class VRMAPlayer {
                 tracks.push(positionTrack);
             }
         }
-
-        if (tracks.length > 0) {
-            const clip = new THREE.AnimationClip('idle', 2, tracks);
-            const action = this.mixer.clipAction(clip);
-            action.setLoop(THREE.LoopRepeat);
-            action.play();
-            this.currentAction = action;
-        }
+        
+        return tracks;
     }
 
-    stopAnimation(fadeDuration = 0.5) {
-        if (this.currentAction) {
-            this.currentAction.fadeOut(fadeDuration);
-            this.currentAction = null;
-        }
-    }
-
-    update(deltaTime) {
-        if (this.mixer) {
-            this.mixer.update(deltaTime);
-        }
-    }
-
-    setAnimationSpeed(speed) {
-        if (this.mixer) {
-            this.mixer.timeScale = speed;
-        }
-    }
-
-    dispose() {
+    _cleanupMixer() {
         if (this.mixer) {
             this.mixer.uncacheRoot(this.vrm.scene);
             this.mixer = null;
         }
+    }
+
+    _resetState() {
         this.currentAction = null;
         this.currentVRMA = null;
     }

@@ -222,7 +222,19 @@ export class MediaDisplaySystem {
             }
         });
         
-        const lineHeight = actualFontHeight * 1.3; // Add some line spacing based on actual font height
+        // Calculate line height from settings or use default
+        let lineHeight;
+        if (fontSettings.line_height !== undefined) {
+            // line_height is a multiplier (e.g., 1.5 means 1.5x font size)
+            lineHeight = fontSettings.line_height * actualFontHeight;
+        } else if (fontSettings.line_spacing !== undefined) {
+            // line_spacing is direct spacing in pixels - add to font height
+            lineHeight = actualFontHeight + fontSettings.line_spacing;
+        } else {
+            // Default: 30% extra spacing (1.3x font height)
+            lineHeight = actualFontHeight * 1.3;
+        }
+        
         // Calculate total height properly - last line doesn't need full line height
         const totalHeight = (lines.length - 1) * lineHeight + actualFontHeight;
         
@@ -241,16 +253,29 @@ export class MediaDisplaySystem {
         
         // Set font again after canvas resize
         context.font = font;
-        context.textAlign = 'left';
+        
+        // Set text alignment from settings (default to center)
+        const textAlign = fontSettings.align || 'center';
+        context.textAlign = textAlign;
         context.textBaseline = 'top';
         
+        // Calculate X position based on alignment
+        let textX;
+        if (textAlign === 'left') {
+            textX = padding;
+        } else if (textAlign === 'right') {
+            textX = canvas.width - padding;
+        } else { // center
+            textX = canvas.width / 2;
+        }
+        
         // Draw each line with border and fill
-        console.log(`[MEDIA-FONT] Drawing text lines with font: ${context.font}`);
+        console.log(`[MEDIA-FONT] Drawing text lines with font: ${context.font}, align: ${textAlign}, x: ${textX}`);
         lines.forEach((line, index) => {
             // Since textBaseline is 'top', y coordinate is the top of the text
             const y = padding + (index * lineHeight);
             
-            console.log(`[MEDIA-FONT] Drawing line ${index}: "${line}" at y=${y}`);
+            console.log(`[MEDIA-FONT] Drawing line ${index}: "${line}" at x=${textX}, y=${y}`);
             
             // Draw border/outline if specified
             if (fontSettings.border_width > 0) {
@@ -258,13 +283,13 @@ export class MediaDisplaySystem {
                 context.lineWidth = fontSettings.border_width * 2; // Double for better visibility
                 context.lineJoin = 'round';
                 context.miterLimit = 2;
-                context.strokeText(line, padding, y);
+                context.strokeText(line, textX, y);
                 console.log(`[MEDIA-FONT] Drew border with color: ${fontSettings.border_color}, width: ${fontSettings.border_width * 2}`);
             }
             
             // Draw main text
             context.fillStyle = fontSettings.color;
-            context.fillText(line, padding, y);
+            context.fillText(line, textX, y);
             console.log(`[MEDIA-FONT] Drew text with color: ${fontSettings.color}`);
         });
         console.log(`[MEDIA-FONT] Text drawing completed. Canvas dimensions: ${canvas.width}x${canvas.height}`);
@@ -359,16 +384,8 @@ export class MediaDisplaySystem {
             this.removeImageDisplay();
         }
         
-        console.log('addImageDisplay called with:', imageFile, options);
-        console.log('File type:', imageFile?.type);
-        console.log('File size:', imageFile?.size);
-        console.log('File name:', imageFile?.name);
-        
-        const {
-            scale = 1.0,
-            offsetX = 0,
-            offsetY = 0
-        } = options;
+        this._logFileInfo(imageFile, 'addImageDisplay');
+        const extractedOptions = this._extractMediaOptions(options);
         
         return new Promise((resolve, reject) => {
             const loader = new THREE.TextureLoader();
@@ -398,11 +415,11 @@ export class MediaDisplaySystem {
                 const originalHeight = texture.image.height;
                 const targetPixelsPerUnit = 100; // Same as text displays
                 
-                const planeWidth = (originalWidth / targetPixelsPerUnit) * scale;
-                const planeHeight = (originalHeight / targetPixelsPerUnit) * scale;
+                const planeWidth = (originalWidth / targetPixelsPerUnit) * extractedOptions.scale;
+                const planeHeight = (originalHeight / targetPixelsPerUnit) * extractedOptions.scale;
                 
                 console.log('Image dimensions:', originalWidth, 'x', originalHeight);
-                console.log('Plane dimensions:', planeWidth, 'x', planeHeight, 'scale:', scale);
+                console.log('Plane dimensions:', planeWidth, 'x', planeHeight, 'scale:', extractedOptions.scale);
                 console.log('Pixel density:', originalWidth / planeWidth, 'x', originalHeight / planeHeight);
                 
                 const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
@@ -442,13 +459,8 @@ export class MediaDisplaySystem {
             this.removeImageDisplay();
         }
         
-        console.log('addImageDisplayFromBlob called with:', imageBlob, options);
-        
-        const {
-            scale = 1.0,
-            offsetX = 0,
-            offsetY = 0
-        } = options;
+        this._logBlobInfo(imageBlob, 'addImageDisplayFromBlob');
+        const extractedOptions = this._extractMediaOptions(options);
         
         return new Promise((resolve, reject) => {
             const loader = new THREE.TextureLoader();
@@ -533,18 +545,8 @@ export class MediaDisplaySystem {
             this.removeVideoDisplay();
         }
         
-        console.log('addVideoDisplay called with:', videoFile, options);
-        console.log('File type:', videoFile?.type);
-        console.log('File size:', videoFile?.size);
-        console.log('File name:', videoFile?.name);
-        
-        const {
-            scale = 1.0,
-            offsetX = 0,
-            offsetY = 0,
-            autoplay = false,
-            loop = false
-        } = options;
+        this._logFileInfo(videoFile, 'addVideoDisplay');
+        const extractedOptions = this._extractMediaOptions(options, true);
         
         return new Promise((resolve, reject) => {
             // Create video element
@@ -634,15 +636,8 @@ export class MediaDisplaySystem {
             this.removeVideoDisplay();
         }
         
-        console.log('addVideoDisplayFromBlob called with:', videoBlob, options);
-        
-        const {
-            scale = 1.0,
-            offsetX = 0,
-            offsetY = 0,
-            autoplay = false,
-            loop = false
-        } = options;
+        this._logBlobInfo(videoBlob, 'addVideoDisplayFromBlob');
+        const extractedOptions = this._extractMediaOptions(options, true);
         
         return new Promise((resolve, reject) => {
             // Create video element
@@ -815,17 +810,76 @@ export class MediaDisplaySystem {
     }
     
     clearAll() {
-        console.log('MediaDisplaySystem.clearAll() called');
+        console.log('MediaDisplaySystem.clearAll() - Resetting all media: movie, image, text_0, text_1, text_2');
         
-        // Clear all text displays
+        // Clear all text displays (text_0, text_1, text_2)
         const textIds = Array.from(this.textDisplays.keys());
         console.log('Clearing text displays:', textIds);
         textIds.forEach(id => this.removeTextDisplay(id));
         
-        // Clear image and video
+        // Clear image and video (movie)
         const imageRemoved = this.removeImageDisplay();
         const videoRemoved = this.removeVideoDisplay();
         
-        console.log('Media cleared - Text displays:', textIds.length, 'Image:', imageRemoved, 'Video:', videoRemoved);
+        console.log('All media reset complete - Text displays:', textIds.length, 'Image removed:', imageRemoved, 'Video/Movie removed:', videoRemoved);
+    }
+
+    // Helper methods to reduce code duplication
+    _extractMediaOptions(options, includeVideo = false) {
+        const baseOptions = {
+            scale: options.scale || 1.0,
+            offsetX: options.offsetX || 0,
+            offsetY: options.offsetY || 0
+        };
+        
+        if (includeVideo) {
+            baseOptions.autoplay = options.autoplay || false;
+            baseOptions.loop = options.loop || false;
+        }
+        
+        return baseOptions;
+    }
+
+    _logFileInfo(file, methodName) {
+        console.log(`${methodName} called with:`, file);
+        if (file?.type) console.log('File type:', file.type);
+        if (file?.size) console.log('File size:', file.size);  
+        if (file?.name) console.log('File name:', file.name);
+    }
+
+    _logBlobInfo(blob, methodName) {
+        console.log(`${methodName} called with:`, blob);
+    }
+
+    _calculateDisplayPosition(offsetX, offsetY) {
+        return new THREE.Vector3(
+            this.basePosition.x + offsetX,
+            this.basePosition.y + offsetY,
+            this.basePosition.z
+        );
+    }
+
+    _createDisplayMesh(geometry, material) {
+        const mesh = new THREE.Mesh(geometry, material);
+        this.scene.add(mesh);
+        return mesh;
+    }
+
+    _disposeDisplay(display) {
+        if (!display) return;
+        
+        if (display.mesh) {
+            this.scene.remove(display.mesh);
+            if (display.mesh.geometry) display.mesh.geometry.dispose();
+            if (display.mesh.material) {
+                if (display.mesh.material.map) display.mesh.material.map.dispose();
+                display.mesh.material.dispose();
+            }
+        }
+        
+        if (display.video && display.video.src) {
+            display.video.pause();
+            URL.revokeObjectURL(display.video.src);
+        }
     }
 }

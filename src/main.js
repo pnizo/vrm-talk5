@@ -238,13 +238,14 @@ class VRMTalkSystem {
             
             // Clear all existing media displays when loading initial settings
             if (this.mediaDisplaySystem) {
-                console.log('Clearing all media displays due to initial settings reload');
+                console.log('Initializing media displays: clearing all movie, image, text_0, text_1, text_2');
                 this.mediaDisplaySystem.clearAll();
                 this.uiManager.updateMediaDisplayList();
                 this.uiManager.updateVideoControls();
                 
                 // Update media display system with initial settings
                 this.mediaDisplaySystem.updateInitialSettings(this.initialSettings);
+                console.log('Media display initialization completed');
             }
             
             // Update font type dropdown
@@ -397,20 +398,7 @@ class VRMTalkSystem {
         }
         
         // Remove background plane
-        if (this.backgroundPlane) {
-            this.scene.remove(this.backgroundPlane);
-            // Dispose geometry and material
-            if (this.backgroundPlane.geometry) {
-                this.backgroundPlane.geometry.dispose();
-            }
-            if (this.backgroundPlane.material) {
-                if (this.backgroundPlane.material.map) {
-                    this.backgroundPlane.material.map.dispose();
-                }
-                this.backgroundPlane.material.dispose();
-            }
-            this.backgroundPlane = null;
-        }
+        this._disposeBackgroundPlane();
         
         // Clear loaded animations
         this.animationManager.clear();
@@ -425,32 +413,19 @@ class VRMTalkSystem {
         this.currentSceneIndex = 0;
         
         // Reset UI elements
-        const playBtn = document.getElementById('play-scenario');
-        const stopBtn = document.getElementById('stop-scenario');
-        const buildVoiceCacheBtn = document.getElementById('build-voice-cache');
-        const animationSelect = document.getElementById('animation-select');
-        
-        if (playBtn) playBtn.disabled = true;
-        if (stopBtn) stopBtn.disabled = true;
-        if (buildVoiceCacheBtn) buildVoiceCacheBtn.disabled = true;
+        this._updateButtonStates({
+            'play-scenario': { disabled: true },
+            'stop-scenario': { disabled: true },
+            'build-voice-cache': { disabled: true }
+        });
         
         // Animation manager will handle clearing animation dropdown and updating buttons
         
         // Clear file input values to allow re-selection of same files
-        const fileInputs = [
-            'scenario-file',
-            'vrm-a-file', 
-            'vrm-b-file',
-            'background-file',
-            'vrma-files'
-        ];
-        
-        fileInputs.forEach(inputId => {
-            const input = document.getElementById(inputId);
-            if (input) {
-                input.value = '';
-            }
-        });
+        this._clearFileInputs([
+            'scenario-file', 'vrm-a-file', 'vrm-b-file', 
+            'background-file', 'vrma-files'
+        ]);
         
         console.log('Scene reset completed');
         
@@ -528,66 +503,23 @@ class VRMTalkSystem {
         if (this.currentScenario.characters) {
             const chars = this.currentScenario.characters;
             
-            if (chars.character_a && this.vrmA) {
-                const pos = chars.character_a.position || [-0.8, 0, 0];
-                this.vrmA.scene.position.fromArray(pos);
-                
-                // Handle rotation - support both rotation array and rotation_y number
-                if (chars.character_a.rotation && Array.isArray(chars.character_a.rotation)) {
-                    this.vrmA.scene.rotation.fromArray(chars.character_a.rotation.map(deg => THREE.MathUtils.degToRad(deg)));
-                } else if (chars.character_a.rotation_y !== undefined) {
-                    this.vrmA.scene.rotation.y = THREE.MathUtils.degToRad(chars.character_a.rotation_y);
-                } else {
-                    this.vrmA.scene.rotation.y = THREE.MathUtils.degToRad(15); // default
-                }
-                
-                // Handle scale setting
-                if (chars.character_a.scale !== undefined) {
-                    const scaleValue = parseFloat(chars.character_a.scale);
-                    if (!isNaN(scaleValue) && scaleValue > 0) {
-                        this.vrmA.scene.scale.setScalar(scaleValue);
-                        console.log(`Applied scale ${scaleValue} to character A`);
-                    }
-                }
-            }
-
-            if (chars.character_b && this.vrmB) {
-                const pos = chars.character_b.position || [0.8, 0, 0];
-                this.vrmB.scene.position.fromArray(pos);
-                
-                // Handle rotation - support both rotation array and rotation_y number
-                if (chars.character_b.rotation && Array.isArray(chars.character_b.rotation)) {
-                    this.vrmB.scene.rotation.fromArray(chars.character_b.rotation.map(deg => THREE.MathUtils.degToRad(deg)));
-                } else if (chars.character_b.rotation_y !== undefined) {
-                    this.vrmB.scene.rotation.y = THREE.MathUtils.degToRad(chars.character_b.rotation_y);
-                } else {
-                    this.vrmB.scene.rotation.y = THREE.MathUtils.degToRad(-15); // default
-                }
-                
-                // Handle scale setting
-                if (chars.character_b.scale !== undefined) {
-                    const scaleValue = parseFloat(chars.character_b.scale);
-                    if (!isNaN(scaleValue) && scaleValue > 0) {
-                        this.vrmB.scene.scale.setScalar(scaleValue);
-                        console.log(`Applied scale ${scaleValue} to character B`);
-                    }
-                }
-            }
+            this._applyCharacterSettings('character_a', chars.character_a, this.vrmA, { 
+                defaultPosition: [-0.8, 0, 0], 
+                defaultRotationY: 15 
+            });
+            
+            this._applyCharacterSettings('character_b', chars.character_b, this.vrmB, { 
+                defaultPosition: [0.8, 0, 0], 
+                defaultRotationY: -15 
+            });
         }
 
         // Enable the play scenario, record scenario and build voice cache buttons
-        const playBtn = document.getElementById('play-scenario');
-        const recordBtn = document.getElementById('record-scenario');
-        const buildVoiceCacheBtn = document.getElementById('build-voice-cache');
-        if (playBtn) {
-            playBtn.disabled = false;
-        }
-        if (recordBtn) {
-            recordBtn.disabled = false;
-        }
-        if (buildVoiceCacheBtn) {
-            buildVoiceCacheBtn.disabled = false;
-        }
+        this._updateButtonStates({
+            'play-scenario': { disabled: false },
+            'record-scenario': { disabled: false },
+            'build-voice-cache': { disabled: false }
+        });
         
         console.log('Scenario settings applied');
     }
@@ -656,13 +588,95 @@ class VRMTalkSystem {
 
 
     onWindowResize() {
+        this._updateCameraSettings();
+        this._updateRendererSize();
+        this._updateCanvasDisplaySize();
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _updateButtonStates(buttonConfigs) {
+        Object.entries(buttonConfigs).forEach(([id, config]) => {
+            const button = document.getElementById(id);
+            if (button) {
+                if (config.disabled !== undefined) button.disabled = config.disabled;
+                if (config.textContent) button.textContent = config.textContent;
+                if (config.title) button.title = config.title;
+            }
+        });
+    }
+
+    _clearFileInputs(inputIds) {
+        inputIds.forEach(inputId => {
+            const input = document.getElementById(inputId);
+            if (input) {
+                input.value = '';
+            }
+        });
+    }
+
+    _disposeBackgroundPlane() {
+        if (this.backgroundPlane) {
+            this.scene.remove(this.backgroundPlane);
+            // Dispose geometry and material
+            if (this.backgroundPlane.geometry) {
+                this.backgroundPlane.geometry.dispose();
+            }
+            if (this.backgroundPlane.material) {
+                if (this.backgroundPlane.material.map) {
+                    this.backgroundPlane.material.map.dispose();
+                }
+                this.backgroundPlane.material.dispose();
+            }
+            this.backgroundPlane = null;
+        }
+    }
+
+    _applyCharacterSettings(characterName, characterData, vrm, defaults) {
+        if (!characterData || !vrm) return;
+        
+        // Apply position
+        const pos = characterData.position || defaults.defaultPosition;
+        vrm.scene.position.fromArray(pos);
+        
+        // Handle rotation - support both rotation array and rotation_y number
+        this._applyCharacterRotation(vrm, characterData, defaults.defaultRotationY);
+        
+        // Handle scale setting
+        this._applyCharacterScale(vrm, characterData, characterName);
+    }
+
+    _applyCharacterRotation(vrm, characterData, defaultRotationY) {
+        if (characterData.rotation && Array.isArray(characterData.rotation)) {
+            vrm.scene.rotation.fromArray(characterData.rotation.map(deg => THREE.MathUtils.degToRad(deg)));
+        } else if (characterData.rotation_y !== undefined) {
+            vrm.scene.rotation.y = THREE.MathUtils.degToRad(characterData.rotation_y);
+        } else {
+            vrm.scene.rotation.y = THREE.MathUtils.degToRad(defaultRotationY);
+        }
+    }
+
+    _applyCharacterScale(vrm, characterData, characterName) {
+        if (characterData.scale !== undefined) {
+            const scaleValue = parseFloat(characterData.scale);
+            if (!isNaN(scaleValue) && scaleValue > 0) {
+                vrm.scene.scale.setScalar(scaleValue);
+                console.log(`Applied scale ${scaleValue} to character ${characterName}`);
+            }
+        }
+    }
+
+    _updateCameraSettings() {
         // Keep camera aspect ratio fixed to video output (16:9)
         this.camera.aspect = this.videoWidth / this.videoHeight;
         this.camera.updateProjectionMatrix();
-        
+    }
+
+    _updateRendererSize() {
         // Keep renderer size fixed to video resolution
         this.renderer.setSize(this.videoWidth, this.videoHeight);
-        
+    }
+
+    _updateCanvasDisplaySize() {
         // Update display size if needed (could be responsive)
         const canvas = this.renderer.domElement;
         canvas.style.width = this.displayWidth + 'px';

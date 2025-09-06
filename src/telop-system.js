@@ -90,35 +90,17 @@ export class TelopSystem {
     }
 
     createTelopMesh(characterId) {
-        // Create canvas for telop texture
-        const canvas = document.createElement('canvas');
-        canvas.width = this.videoWidth;
-        canvas.height = this.videoHeight;
-        const ctx = canvas.getContext('2d');
-        // Create texture from canvas
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.needsUpdate = true;
+        // Create canvas and texture
+        const { canvas, ctx, texture } = this._createCanvasTexture();
         
-        // Create material with proper settings for overlay rendering
-        const material = new THREE.MeshBasicMaterial({
-            map: texture,
-            transparent: true,
-            opacity: 1.0,
-            depthWrite: false,
-            depthTest: false,
-            side: THREE.FrontSide
-        });
+        // Create material
+        const material = this._createTelopMaterial(texture);
         
         // Calculate proper size for camera distance
-        const fov = this.camera.fov * Math.PI / 180; // Convert to radians
-        const distance = 1.0; // Distance from camera - moved farther to prevent clipping
-        const height = 2 * Math.tan(fov / 2) * distance;
-        const width = height * (this.videoWidth / this.videoHeight);
+        const { width, height, distance } = this._calculateCanvasSettings();
         
-        // Create geometry
+        // Create geometry and mesh
         const geometry = new THREE.PlaneGeometry(width, height);
-        
-        // Create mesh
         const mesh = new THREE.Mesh(geometry, material);
         mesh.renderOrder = 999; // Render last
         mesh.visible = false;
@@ -126,7 +108,7 @@ export class TelopSystem {
         // Position mesh in front of camera as overlay
         mesh.position.set(0, 0, -distance);
         
-        // Add directly to scene instead of camera to avoid potential camera child rendering issues
+        // Add directly to scene
         this.scene.add(mesh);
         
         // Store reference to update position with camera
@@ -147,34 +129,16 @@ export class TelopSystem {
     }
 
     setCharacterPosition(mesh, characterId) {
-        // Map various character ID formats to scenario character keys
-        let characterKey = characterId;
-        
-        // Try direct match first
-        if (this.scenarioData && this.scenarioData.characters && this.scenarioData.characters[characterId]) {
-            characterKey = characterId;
-        } else {
-            // Try common mappings
-            const mappings = {
-                'char_a': 'character_a',
-                'char_b': 'character_b',
-                'character_a': 'character_a',
-                'character_b': 'character_b',
-                'A': 'character_a',
-                'B': 'character_b'
-            };
-            characterKey = mappings[characterId] || characterId;
-        }
+        const characterKey = this._mapCharacterId(characterId);
         
         // Set position based on character data or defaults
         let position = [0, 0, -5]; // default position
-        if (this.scenarioData && this.scenarioData.characters && this.scenarioData.characters[characterKey]) {
+        if (this.scenarioData?.characters?.[characterKey]) {
             const characterData = this.scenarioData.characters[characterKey];
             position = characterData.position || position;
         }
         
         mesh.position.set(position[0], position[1], position[2]);
-        //(`Set ${characterId} (mapped to ${characterKey}) position to:`, position);
     }
 
     initializeFromScenario(scenarioData) {
@@ -243,19 +207,7 @@ export class TelopSystem {
 
             // Update existing telop canvases
             for (const [characterId, telop] of this.activeTelops) {
-                telop.canvas.width = this.videoWidth;
-                telop.canvas.height = this.videoHeight;
-                telop.texture.needsUpdate = true;
-                
-                // Recalculate mesh size for new aspect ratio
-                const fov = this.camera.fov * Math.PI / 180;
-                const distance = 1.0;
-                const height = 2 * Math.tan(fov / 2) * distance;
-                const width = height * (this.videoWidth / this.videoHeight);
-                
-                // Update geometry
-                telop.mesh.geometry.dispose();
-                telop.mesh.geometry = new THREE.PlaneGeometry(width, height);
+                this._updateTelopCanvas(telop);
             }
         }
         
@@ -263,21 +215,7 @@ export class TelopSystem {
     }
 
     updateFontSettings(characterId, fontOverrides = {}, fontType = null) {
-        // console.log(`[FONT] updateFontSettings called: characterId=${characterId}, fontType=${fontType}, overrides=`, fontOverrides);
-        
-        // Map character ID to correct format
-        let mappedCharacterId = characterId;
-        const idMappings = {
-            'char_a': 'character_a',
-            'char_b': 'character_b',
-            'A': 'character_a',
-            'B': 'character_b'
-        };
-        
-        if (idMappings[characterId]) {
-            mappedCharacterId = idMappings[characterId];
-            // console.log(`[FONT] updateFontSettings: Mapped ${characterId} -> ${mappedCharacterId}`);
-        }
+        const mappedCharacterId = this._mapCharacterId(characterId);
         
         if (!this.currentFontSettings[mappedCharacterId]) {
             this.currentFontSettings[mappedCharacterId] = {};
@@ -285,7 +223,6 @@ export class TelopSystem {
         
         // If font_type is specified, use that as base
         if (fontType && this.fontTypes[fontType]) {
-            // console.log(`[FONT] Applying font type ${fontType}:`, this.fontTypes[fontType]);
             this.currentFontSettings[mappedCharacterId] = {
                 ...this.fontTypes[fontType]
             };
@@ -293,50 +230,19 @@ export class TelopSystem {
         
         // Apply font overrides
         if (fontOverrides && typeof fontOverrides === 'object') {
-            // console.log(`[FONT] Applying font overrides:`, fontOverrides);
-            this.currentFontSettings[mappedCharacterId] = {
-                ...this.currentFontSettings[mappedCharacterId],
-                ...fontOverrides
-            };
+            this.currentFontSettings[mappedCharacterId] = this._mergeFontSettings(
+                this.currentFontSettings[mappedCharacterId],
+                fontOverrides
+            );
         }
-        
-        // console.log(`[FONT] Updated settings for ${mappedCharacterId}:`, this.currentFontSettings[mappedCharacterId]);
     }
 
     getFontSettings(characterId) {
-        // console.log(`[FONT] Getting font settings for ${characterId}`);
-        // console.log(`[FONT] Current font settings:`, this.currentFontSettings);
-        // console.log(`[FONT] Font types:`, this.fontTypes);
-        // console.log(`[FONT] Default font types:`, this.defaultFontTypes);
-        
-        // Map character ID to correct format
-        let mappedCharacterId = characterId;
-        const idMappings = {
-            'char_a': 'character_a',
-            'char_b': 'character_b',
-            'A': 'character_a',
-            'B': 'character_b'
-        };
-        
-        if (idMappings[characterId]) {
-            mappedCharacterId = idMappings[characterId];
-            // console.log(`[FONT] Mapped ${characterId} -> ${mappedCharacterId}`);
-        }
-        
+        const mappedCharacterId = this._mapCharacterId(characterId);
         const settings = this.currentFontSettings[mappedCharacterId] || this.currentFontSettings[characterId] || {};
-        // console.log(`[FONT] Retrieved settings for ${mappedCharacterId}/${characterId}:`, settings);
-
-        const defaultSettings = {
-            family: 'Arial',
-            size: 24,
-            style: 'normal',
-            color: '#FFFFFF',
-            border_color: '#000000',
-            border_width: 2
-        };
-        const finalSettings = { ...defaultSettings, ...settings };
-        // console.log(`[FONT] Final font settings for ${characterId}:`, finalSettings);
-        return finalSettings;
+        const defaultSettings = this._getDefaultFontSettings();
+        
+        return this._mergeFontSettings(defaultSettings, settings);
     }
 
     processText(text) {
@@ -358,7 +264,6 @@ export class TelopSystem {
     }
 
     showTelopForCharacter(characterId, text, duration = 0) {
-        
         // Ensure telop exists for this character
         if (!this.activeTelops.has(characterId)) {
             const telopMesh = this.createTelopMesh(characterId);
@@ -369,28 +274,20 @@ export class TelopSystem {
         const telop = this.activeTelops.get(characterId);
 
         // Clear any existing fade timeout
-        if (telop.fadeTimeout) {
-            clearTimeout(telop.fadeTimeout);
-            telop.fadeTimeout = null;
-        }
+        this._clearTelopTimeout(telop);
         
         // Process text for escape sequences and line breaks
         telop.textLines = this.processText(text);
         telop.text = text; // Keep original for logging
-        telop.targetOpacity = 1;
-        telop.isVisible = true;
         
-        // Show the telop mesh
-        telop.mesh.visible = true;
-
-        // console.log(`Telop shown for ${characterId}: "${text}"`);
+        // Show the telop
+        this._setTelopVisibility(telop, true);
 
         // Auto-hide after duration if specified
         if (duration > 0) {
             telop.fadeTimeout = setTimeout(() => {
                 this.hideTelopForCharacter(characterId);
             }, duration);
-        } else {
         }
     }
 
@@ -398,30 +295,16 @@ export class TelopSystem {
         const telop = this.activeTelops.get(characterId);
         if (!telop) return;
         
-        // Clear any existing fade timeout
-        if (telop.fadeTimeout) {
-            clearTimeout(telop.fadeTimeout);
-            telop.fadeTimeout = null;
-        }
-        
-        // Start fade out
-        telop.targetOpacity = 0;
-        telop.isVisible = false;
-
-        // console.log(`Telop hidden for ${characterId}`);
+        // Clear any existing fade timeout and hide telop
+        this._clearTelopTimeout(telop);
+        this._setTelopVisibility(telop, false);
     }
 
     clearTelop() {
         // Clear all active telops
         for (const [characterId, telop] of this.activeTelops) {
-            if (telop.fadeTimeout) {
-                clearTimeout(telop.fadeTimeout);
-                telop.fadeTimeout = null;
-            }
-            
-            // Start fade out
-            telop.targetOpacity = 0;
-            telop.isVisible = false;
+            this._clearTelopTimeout(telop);
+            this._setTelopVisibility(telop, false);
             
             // Hide mesh and clear canvas
             telop.mesh.visible = false;
@@ -486,52 +369,33 @@ export class TelopSystem {
 
     // Project 3D character position to 2D screen coordinates
     getProjectedCharacterPosition(characterId) {
+        const characterKey = this._mapCharacterId(characterId);
         let worldPosition = new THREE.Vector3();
         
-        // Map various character ID formats to scenario character keys
-        let characterKey = characterId;
-        const mappings = {
-            'char_a': 'character_a',
-            'char_b': 'character_b',
-            'character_a': 'character_a',
-            'character_b': 'character_b',
-            'A': 'character_a',
-            'B': 'character_b'
-        };
-        characterKey = mappings[characterId] || characterId;
-        
         // Get actual VRM object position if available
-        if (characterKey === 'character_a' && this.vrmA && this.vrmA.scene) {
+        if (characterKey === 'character_a' && this.vrmA?.scene) {
             worldPosition.copy(this.vrmA.scene.position);
-            //console.log(`[${characterId}] Using VRM A position:`, this.vrmA.scene.position);
-        } else if (characterKey === 'character_b' && this.vrmB && this.vrmB.scene) {
+        } else if (characterKey === 'character_b' && this.vrmB?.scene) {
             worldPosition.copy(this.vrmB.scene.position);
-            //console.log(`[${characterId}] Using VRM B position:`, this.vrmB.scene.position);
         } else {
             // Fallback to scenario data
-            if (this.scenarioData && this.scenarioData.characters && this.scenarioData.characters[characterKey]) {
+            if (this.scenarioData?.characters?.[characterKey]) {
                 const characterData = this.scenarioData.characters[characterKey];
                 const position3D = characterData.position || [0, 0, 0];
                 worldPosition.set(position3D[0], position3D[1], position3D[2]);
-                //console.log(`[${characterId}] Using scenario data position:`, position3D);
             } else {
                 // Default fallback position
-                //console.log(`[${characterId}] Using default fallback position`);
                 return { x: this.videoWidth / 2, y: this.videoHeight - 120 };
             }
         }
         
-        //console.log(`[${characterId}] World position before projection:`, worldPosition);
-        
         // Project to screen coordinates
         worldPosition.project(this.camera);
-        //console.log(`[${characterId}] Normalized device coordinates:`, { x: worldPosition.x, y: worldPosition.y, z: worldPosition.z });
         
         // Convert normalized device coordinates to screen pixels
         const screenX = (worldPosition.x + 1) / 2 * this.videoWidth;
         const screenY = (1 - worldPosition.y) / 2 * this.videoHeight;
         
-        //console.log(`[${characterId}] Final screen coordinates:`, { x: screenX, y: screenY });
         return { x: screenX, y: screenY };
     }
     
@@ -600,7 +464,10 @@ export class TelopSystem {
         const allText = telop.textLines.join(' ');
         const fontFamily = this.getFallbackFont(fontSettings.family, allText);
         ctx.font = `${fontSettings.style} ${fontSettings.size}px ${fontFamily}`;
-        ctx.textAlign = 'center';
+        
+        // Set text alignment from settings (default to center)
+        const textAlign = fontSettings.align || 'center';
+        ctx.textAlign = textAlign;
         ctx.textBaseline = 'middle';
         
         // デバッグ: フォント設定とフォント適用状況をテスト
@@ -617,7 +484,10 @@ export class TelopSystem {
         });
         
         const textHeight = fontSettings.size;
-        const lineSpacing = textHeight * 0.2; // 20% spacing between lines
+        
+        // Calculate line spacing from settings
+        const lineSpacing = this._calculateLineSpacing(fontSettings, textHeight);
+        
         const lineCount = telop.textLines.length;
         
         // Get projected character position
@@ -633,35 +503,36 @@ export class TelopSystem {
         //console.log(`[${characterId}] Constrained position:`, constrainedPosition);
         //console.log(`[${characterId}] Canvas dimensions: ${this.videoWidth}x${this.videoHeight}`);
         
-        const x = constrainedPosition.x;
+        const baseX = constrainedPosition.x;
         const y = constrainedPosition.y;
         const padding = 30;
         const bgWidth = maxTextWidth + padding * 2;
         const totalTextHeight = textHeight * lineCount + lineSpacing * (lineCount - 1);
         const bgHeight = totalTextHeight + padding;
         
+        // Calculate text X position based on alignment
+        let textX = baseX;
+        let bgX = baseX - bgWidth / 2; // Default center background
+        
+        if (textAlign === 'left') {
+            textX = baseX - maxTextWidth / 2 + padding;
+            bgX = baseX - bgWidth / 2;
+        } else if (textAlign === 'right') {
+            textX = baseX + maxTextWidth / 2 - padding;
+            bgX = baseX - bgWidth / 2;
+        }
+        // For 'center', use default values
+        
         // Draw background
         ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
         ctx.lineWidth = 2;
         
-        const bgX = x - bgWidth / 2;
         const bgY = y - bgHeight / 2;
         const borderRadius = 15;
         
         // Draw rounded rectangle background
-        ctx.beginPath();
-        ctx.moveTo(bgX + borderRadius, bgY);
-        ctx.lineTo(bgX + bgWidth - borderRadius, bgY);
-        ctx.quadraticCurveTo(bgX + bgWidth, bgY, bgX + bgWidth, bgY + borderRadius);
-        ctx.lineTo(bgX + bgWidth, bgY + bgHeight - borderRadius);
-        ctx.quadraticCurveTo(bgX + bgWidth, bgY + bgHeight, bgX + bgWidth - borderRadius, bgY + bgHeight);
-        ctx.lineTo(bgX + borderRadius, bgY + bgHeight);
-        ctx.quadraticCurveTo(bgX, bgY + bgHeight, bgX, bgY + bgHeight - borderRadius);
-        ctx.lineTo(bgX, bgY + borderRadius);
-        ctx.quadraticCurveTo(bgX, bgY, bgX + borderRadius, bgY);
-        ctx.closePath();
-        
+        this._drawRoundedRect(ctx, bgX, bgY, bgWidth, bgHeight, borderRadius);
         ctx.fill();
         ctx.stroke();
         
@@ -677,12 +548,12 @@ export class TelopSystem {
                 ctx.strokeStyle = fontSettings.border_color;
                 ctx.lineWidth = fontSettings.border_width;
                 ctx.lineJoin = 'round';
-                ctx.strokeText(line, x, lineY);
+                ctx.strokeText(line, textX, lineY);
             }
             
             // Draw text
             ctx.fillStyle = fontSettings.color;
-            ctx.fillText(line, x, lineY);
+            ctx.fillText(line, textX, lineY);
         });
     }
     
@@ -733,31 +604,153 @@ export class TelopSystem {
     destroy() {
         // Clear all active telops
         for (const [characterId, telop] of this.activeTelops) {
-            if (telop.fadeTimeout) {
-                clearTimeout(telop.fadeTimeout);
-                telop.fadeTimeout = null;
-            }
-            
-            // Remove mesh from scene
-            if (telop.mesh) {
-                this.scene.remove(telop.mesh);
-            }
-            
-            // Dispose of resources
-            if (telop.texture) {
-                telop.texture.dispose();
-            }
-            if (telop.mesh && telop.mesh.material) {
-                if (telop.mesh.material.map) {
-                    telop.mesh.material.map.dispose();
-                }
-                telop.mesh.material.dispose();
-            }
-            if (telop.mesh && telop.mesh.geometry) {
-                telop.mesh.geometry.dispose();
-            }
+            this._cleanupTelop(telop);
         }
         
         this.activeTelops.clear();
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _mapCharacterId(characterId) {
+        // Map various character ID formats to scenario character keys
+        const mappings = {
+            'char_a': 'character_a',
+            'char_b': 'character_b',
+            'character_a': 'character_a',
+            'character_b': 'character_b',
+            'A': 'character_a',
+            'B': 'character_b'
+        };
+        
+        // Try direct match first if scenario data exists
+        if (this.scenarioData?.characters?.[characterId]) {
+            return characterId;
+        }
+        
+        return mappings[characterId] || characterId;
+    }
+
+    _getDefaultFontSettings() {
+        return {
+            family: 'Arial',
+            size: 24,
+            style: 'normal',
+            color: '#FFFFFF',
+            border_color: '#000000',
+            border_width: 2
+        };
+    }
+
+    _mergeFontSettings(base, overrides) {
+        return { ...base, ...overrides };
+    }
+
+    _calculateCanvasSettings() {
+        const fov = this.camera.fov * Math.PI / 180;
+        const distance = 1.0;
+        const height = 2 * Math.tan(fov / 2) * distance;
+        const width = height * (this.videoWidth / this.videoHeight);
+        
+        return { width, height, distance };
+    }
+
+    _createCanvasTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = this.videoWidth;
+        canvas.height = this.videoHeight;
+        const ctx = canvas.getContext('2d');
+        
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.needsUpdate = true;
+        
+        return { canvas, ctx, texture };
+    }
+
+    _createTelopMaterial(texture) {
+        return new THREE.MeshBasicMaterial({
+            map: texture,
+            transparent: true,
+            opacity: 1.0,
+            depthWrite: false,
+            depthTest: false,
+            side: THREE.FrontSide
+        });
+    }
+
+    _cleanupTelop(telop) {
+        if (telop.fadeTimeout) {
+            clearTimeout(telop.fadeTimeout);
+            telop.fadeTimeout = null;
+        }
+        
+        if (telop.mesh) {
+            this.scene.remove(telop.mesh);
+        }
+        
+        // Dispose of resources
+        if (telop.texture) {
+            telop.texture.dispose();
+        }
+        if (telop.mesh?.material) {
+            if (telop.mesh.material.map) {
+                telop.mesh.material.map.dispose();
+            }
+            telop.mesh.material.dispose();
+        }
+        if (telop.mesh?.geometry) {
+            telop.mesh.geometry.dispose();
+        }
+    }
+
+    _clearTelopTimeout(telop) {
+        if (telop.fadeTimeout) {
+            clearTimeout(telop.fadeTimeout);
+            telop.fadeTimeout = null;
+        }
+    }
+
+    _setTelopVisibility(telop, isVisible, opacity = isVisible ? 1 : 0) {
+        telop.targetOpacity = opacity;
+        telop.isVisible = isVisible;
+        if (isVisible) {
+            telop.mesh.visible = true;
+        }
+    }
+
+    _calculateLineSpacing(fontSettings, textHeight) {
+        if (fontSettings.line_height !== undefined) {
+            return (fontSettings.line_height - 1.0) * textHeight;
+        } else if (fontSettings.line_spacing !== undefined) {
+            return fontSettings.line_spacing;
+        } else {
+            return textHeight * 0.2; // Default: 20% of font size
+        }
+    }
+
+    _drawRoundedRect(ctx, x, y, width, height, radius) {
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.lineTo(x + width - radius, y);
+        ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+        ctx.lineTo(x + width, y + height - radius);
+        ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+        ctx.lineTo(x + radius, y + height);
+        ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+        ctx.lineTo(x, y + radius);
+        ctx.quadraticCurveTo(x, y, x + radius, y);
+        ctx.closePath();
+    }
+
+    _updateTelopCanvas(telop) {
+        telop.canvas.width = this.videoWidth;
+        telop.canvas.height = this.videoHeight;
+        telop.texture.needsUpdate = true;
+        
+        // Recalculate mesh size for new aspect ratio
+        const { width, height } = this._calculateCanvasSettings();
+        
+        // Update geometry
+        telop.mesh.geometry.dispose();
+        telop.mesh.geometry = new THREE.PlaneGeometry(width, height);
     }
 }

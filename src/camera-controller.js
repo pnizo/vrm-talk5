@@ -5,10 +5,15 @@ export class CameraController {
     constructor(camera) {
         this.camera = camera;
         
+        // Default camera settings
+        this.defaultPosition = [0, 1.5, 3.5];
+        this.defaultLookAt = [0, 1.2, 0];
+        this.defaultFOV = 45;
+        
         // Camera control system
-        this.cameraTargetPosition = new THREE.Vector3(0, 1.5, 3.5);
-        this.cameraTargetLookAt = new THREE.Vector3(0, 1.2, 0);
-        this.currentLookAtTarget = new THREE.Vector3(0, 1.2, 0);
+        this.cameraTargetPosition = new THREE.Vector3(...this.defaultPosition);
+        this.cameraTargetLookAt = new THREE.Vector3(...this.defaultLookAt);
+        this.currentLookAtTarget = new THREE.Vector3(...this.defaultLookAt);
         this.cameraTransitionDuration = 1.0; // 1 second transition
         this.cameraTransitionTime = 0; // current transition time
         this.cameraStartPosition = new THREE.Vector3();
@@ -16,21 +21,21 @@ export class CameraController {
         this.isTransitioning = false;
     }
 
-    setCameraFocus(focus, cameraSequences) {
+    setCameraFocus(focus, cameraSequences, duration) {
         if (!focus || !cameraSequences) return;
 
         const cameraSeq = cameraSequences[focus];
         if (!cameraSeq) return;
 
         // Use the smooth camera system
-        const targetPos = new THREE.Vector3().fromArray(cameraSeq.position);
-        const targetLookAt = new THREE.Vector3().fromArray(cameraSeq.target);
+        const targetPos = this.createVector3FromArray(cameraSeq.position);
+        const targetLookAt = this.createVector3FromArray(cameraSeq.target);
         
-        this.setCameraTarget(targetPos, targetLookAt);
-        console.log(`Camera focus changed to: ${focus}`);
+        this.setCameraTarget(targetPos, targetLookAt, duration);
+        console.log(`Camera focus changed to: ${focus}${duration ? ` (duration: ${duration}s)` : ''}`);
     }
 
-    setCameraTarget(position, lookAt) {
+    setCameraTarget(position, lookAt, duration = 1.0) {
         // Record current positions as start positions
         this.cameraStartPosition.copy(this.camera.position);
         this.cameraStartLookAt.copy(this.currentLookAtTarget);
@@ -42,6 +47,9 @@ export class CameraController {
         if (lookAt) {
             this.cameraTargetLookAt.copy(lookAt);
         }
+        
+        // Set transition duration (with default of 1.0 seconds)
+        this.cameraTransitionDuration = duration;
         
         // Start transition
         this.cameraTransitionTime = 0;
@@ -60,8 +68,8 @@ export class CameraController {
         // Calculate progress (0 to 1)
         const progress = Math.min(this.cameraTransitionTime / this.cameraTransitionDuration, 1.0);
         
-        // Apply ease-in curve
-        const easedProgress = this.easeInQuad(progress);
+        // Apply ease-out curve
+        const easedProgress = this.easeOutQuad(progress);
         
         // Interpolate camera position
         this.camera.position.lerpVectors(this.cameraStartPosition, this.cameraTargetPosition, easedProgress);
@@ -79,18 +87,17 @@ export class CameraController {
         }
     }
 
-    // Ease-in interpolation function (quadratic)
-    easeInQuad(t) {
-        return t * t;
+    // Ease-out interpolation function (quadratic)
+    easeOutQuad(t) {
+        return 1 - (1 - t) * (1 - t);
     }
 
     // Reset camera to default position
     resetToDefault() {
-        const defaultPos = new THREE.Vector3(0, 1.5, 3.5);
-        const defaultLookAt = new THREE.Vector3(0, 1.2, 0);
+        const defaultPos = this.createVector3FromArray(this.defaultPosition);
+        const defaultLookAt = this.createVector3FromArray(this.defaultLookAt);
         this.setCameraTarget(defaultPos, defaultLookAt);
-        this.camera.fov = 45;
-        this.camera.updateProjectionMatrix();
+        this.updateCameraFOV(this.defaultFOV);
     }
 
     // Apply camera settings from initial_setting.json
@@ -99,13 +106,22 @@ export class CameraController {
 
         if (cameraSettings.initial_position && cameraSettings.initial_target) {
             // Set camera targets for smooth transition
-            const position = new THREE.Vector3().fromArray(cameraSettings.initial_position);
-            const target = new THREE.Vector3().fromArray(cameraSettings.initial_target);
+            const position = this.createVector3FromArray(cameraSettings.initial_position);
+            const target = this.createVector3FromArray(cameraSettings.initial_target);
             this.setCameraTarget(position, target);
         }
         if (cameraSettings.fov) {
-            this.camera.fov = cameraSettings.fov;
-            this.camera.updateProjectionMatrix();
+            this.updateCameraFOV(cameraSettings.fov);
         }
+    }
+
+    // Helper methods
+    createVector3FromArray(array) {
+        return new THREE.Vector3().fromArray(array);
+    }
+
+    updateCameraFOV(fov) {
+        this.camera.fov = fov;
+        this.camera.updateProjectionMatrix();
     }
 }

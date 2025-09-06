@@ -147,22 +147,15 @@ export class FontLoader {
      * @param {string} fontFamily - Font family name
      */
     async verifyFontAvailability(fontFamily) {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        
-        // Test with different sizes to ensure font is properly loaded
+        const { ctx } = this._createCanvas();
         const testSizes = [16, 24, 32, 48];
+        const testText = 'あいうえお漢字テスト';
         
         for (const size of testSizes) {
             ctx.font = `${size}px "${fontFamily}", serif`;
-            const testText = 'あいうえお漢字テスト';
-            
-            // Force a layout by measuring text
             const metrics = ctx.measureText(testText);
             
-            // Small delay to allow font rendering to settle
             await new Promise(resolve => setTimeout(resolve, 10));
-            
             console.log(`Font verification for ${fontFamily} ${size}px: width=${metrics.width.toFixed(2)}`);
         }
     }
@@ -186,46 +179,6 @@ export class FontLoader {
         }
     }
 
-    /**
-     * 単一のGoogle Fontをロード
-     * @param {string} fontFamily - フォントファミリー名
-     */
-    async loadGoogleFont(fontFamily) {
-        if (this.loadedFonts.has(fontFamily)) {
-            return;
-        }
-
-        try {
-            // 複数のGoogle Fonts URL形式を試行
-            const fontUrls = this.generateAlternativeGoogleFontsUrls(fontFamily);
-            
-            let loaded = false;
-            for (const fontUrl of fontUrls) {
-                try {
-                    // フォントをプリロード
-                    await this.loadFontCSS(fontUrl);
-                    
-                    // フォントがロードされるまで待機
-                    await this.waitForFontLoad(fontFamily);
-                    
-                    loaded = true;
-                    break;
-                } catch (urlError) {
-                    continue;
-                }
-            }
-            
-            if (!loaded) {
-                throw new Error(`All font URL formats failed for: ${fontFamily}`);
-            }
-            
-            this.loadedFonts.add(fontFamily);
-            
-        } catch (error) {
-            // エラーでもロードした扱いにして、フォールバックフォントを使用
-            this.loadedFonts.add(fontFamily);
-        }
-    }
 
     /**
      * Google Fonts CSS URLを生成
@@ -454,28 +407,7 @@ export class FontLoader {
      * @param {number} timeout - タイムアウト時間（ms）
      */
     waitForFontWithTimeout(fontFamily, timeout = 3000) {
-        return new Promise((resolve) => {
-            const startTime = Date.now();
-            
-            const checkFont = () => {
-                // フォントが利用可能かテスト
-                if (this.isFontAvailable(fontFamily)) {
-                    resolve();
-                    return;
-                }
-                
-                // タイムアウトチェック
-                if (Date.now() - startTime > timeout) {
-                    resolve(); // タイムアウトでも続行
-                    return;
-                }
-                
-                // 50ms後に再チェック
-                setTimeout(checkFont, 50);
-            };
-            
-            checkFont();
-        });
+        return this._waitWithTimeout(() => this.isFontAvailable(fontFamily), timeout);
     }
 
     /**
@@ -498,83 +430,29 @@ export class FontLoader {
     }
 
     /**
-     * フォントが利用可能かテスト（JIS第2水準漢字も含む）
+     * フォントが利用可能かテスト
      * @param {string} fontFamily - フォントファミリー名
      */
     isFontAvailable(fontFamily) {
-        // Canvas APIを使用してフォントの可用性をテスト
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
+        const { ctx } = this._createCanvas();
         
-        // JIS第2水準漢字を含む包括的なテスト文字
-        const testTexts = [
-            'Test', // 英数字
-            'テスト', // ひらがな・カタカナ
-            '漢字', // JIS第1水準漢字
-            '齊藤', // JIS第2水準漢字の例
-            '𠮷野', // JIS第3水準・第4水準の例（サロゲートペア）
-            'Mmm', '|' // フォント測定用
-        ];
-        
-        const results = [];
+        const testTexts = ['Test', 'テスト', '漢字'];
         
         for (const testText of testTexts) {
             try {
-                // 指定フォントでの測定
-                ctx.font = `32px "${fontFamily}", serif`;
-                const withFont = ctx.measureText(testText).width;
-                
-                // デフォルトフォントでの測定
-                ctx.font = '32px serif';
-                const withoutFont = ctx.measureText(testText).width;
-                
-                // 違いがあればフォントが利用可能
-                const hasDifference = Math.abs(withFont - withoutFont) > 0.5;
-                results.push({ text: testText, available: hasDifference, withFont, withoutFont });
-                
-                // JIS第2水準漢字のテスト結果をログ出力
+                if (this._testFontDifference(ctx, fontFamily, testText)) {
+                    return true;
+                }
             } catch (error) {
-                results.push({ text: testText, available: false, error });
+                continue;
             }
         }
         
-        // 基本的なテストが通っているかチェック
-        const basicAvailable = results.some(result => result.available);
-        
-        return basicAvailable;
+        return false;
     }
 
 
-    /**
-     * JIS第2水準漢字サポートをテスト
-     * @param {string} fontFamily - フォントファミリー名
-     */
-    testJISLevel2Support(fontFamily) {
-        // Always return full support - character support checking removed as requested
-        const jisLevel2Chars = [
-            '齊', '濳', '橫', '檢', '營', '癢', '祿', '綠', '繳', '讀',
-            '齋', '濱', '橫', '檢', '營', '癢', '祿', '綠', '繳', '讀'
-        ];
-        
-        const results = jisLevel2Chars.map(char => ({ char, supported: true }));
-        
-        return { 
-            coverage: 100, 
-            supportedCount: jisLevel2Chars.length, 
-            total: jisLevel2Chars.length, 
-            results 
-        };
-    }
 
-    /**
-     * 特定のテキストが指定フォントでサポートされているかチェック
-     * @param {string} fontFamily - フォントファミリー名
-     * @param {string} text - チェックするテキスト
-     */
-    isTextSupportedByFont(fontFamily, text) {
-        // Always return true - character support checking removed as requested
-        return true;
-    }
 
     /**
      * ロードされたフォント一覧を取得
@@ -588,14 +466,59 @@ export class FontLoader {
      * @param {string} fontFamily - フォントファミリー名
      */
     isFontLoaded(fontFamily) {
-        // ロード済みリストにある場合は、Canvas描画可能性に関係なくtrueを返す
-        // これによりフォールバックフォントが使用される
-        const isInLoadedList = this.loadedFonts.has(fontFamily);
+        return this.loadedFonts.has(fontFamily);
+    }
+
+    // Helper methods to reduce code duplication
+    _createCanvas() {
+        const canvas = document.createElement('canvas');
+        return { canvas, ctx: canvas.getContext('2d') };
+    }
+
+    _testFontDifference(ctx, fontFamily, testText) {
+        ctx.font = `32px "${fontFamily}", serif`;
+        const withFont = ctx.measureText(testText).width;
         
-        if (isInLoadedList) {
-            return true; // フォールバックを使用するためtrue
+        ctx.font = '32px serif';
+        const withoutFont = ctx.measureText(testText).width;
+        
+        return Math.abs(withFont - withoutFont) > 0.5;
+    }
+
+    _createFontLink(url, fontFamily) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = url;
+        link.crossOrigin = 'anonymous';
+        
+        if (fontFamily && this.isJapaneseFont(fontFamily)) {
+            link.setAttribute('hreflang', 'ja');
+            link.setAttribute('data-font-subset', 'japanese-extended');
+            link.setAttribute('data-unicode-range', 'U+3000-30FF,U+4E00-9FAF,U+FF00-FFEF');
         }
         
-        return false;
+        return link;
+    }
+
+    async _waitWithTimeout(checkFunction, timeout = 3000) {
+        return new Promise((resolve) => {
+            const startTime = Date.now();
+            
+            const check = () => {
+                if (checkFunction()) {
+                    resolve();
+                    return;
+                }
+                
+                if (Date.now() - startTime > timeout) {
+                    resolve(); // タイムアウトでも続行
+                    return;
+                }
+                
+                setTimeout(check, 50);
+            };
+            
+            check();
+        });
     }
 }

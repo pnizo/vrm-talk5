@@ -56,55 +56,44 @@ export class VoicevoxSynthesizer {
 
     // IndexedDBから音声キャッシュを取得
     async getCachedVoiceFromDB(filename) {
-        if (!this.db) return null;
+        const transaction = this._createDBTransaction('voices', 'readonly');
+        if (!transaction) return null;
         
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction(['voices'], 'readonly');
-            const store = transaction.objectStore('voices');
-            const request = store.get(filename);
-            
-            request.onsuccess = () => {
-                if (request.result && request.result.audioBuffer) {
-                    console.log(`Found cached voice in IndexedDB: ${filename}`);
-                    resolve(request.result.audioBuffer);
-                } else {
-                    resolve(null);
-                }
-            };
-            
-            request.onerror = () => {
-                console.error('Error reading from IndexedDB:', request.error);
-                resolve(null);
-            };
-        });
+        const store = transaction.objectStore('voices');
+        const request = store.get(filename);
+        
+        const result = await this._createDBPromise(
+            request,
+            null,
+            'Error reading from IndexedDB:'
+        );
+        
+        if (result && result.audioBuffer) {
+            console.log(`Found cached voice in IndexedDB: ${filename}`);
+            return result.audioBuffer;
+        }
+        return null;
     }
 
     // IndexedDBに音声キャッシュを保存
     async saveCachedVoiceToDB(filename, audioBuffer) {
-        if (!this.db) return false;
+        const transaction = this._createDBTransaction('voices', 'readwrite');
+        if (!transaction) return false;
         
-        return new Promise((resolve) => {
-            const transaction = this.db.transaction(['voices'], 'readwrite');
-            const store = transaction.objectStore('voices');
-            
-            const voiceData = {
-                filename: filename,
-                audioBuffer: audioBuffer,
-                timestamp: Date.now()
-            };
-            
-            const request = store.put(voiceData);
-            
-            request.onsuccess = () => {
-                console.log(`Voice saved to IndexedDB: ${filename}`);
-                resolve(true);
-            };
-            
-            request.onerror = () => {
-                console.error('Error saving to IndexedDB:', request.error);
-                resolve(false);
-            };
-        });
+        const store = transaction.objectStore('voices');
+        const voiceData = {
+            filename: filename,
+            audioBuffer: audioBuffer,
+            timestamp: Date.now()
+        };
+        
+        const request = store.put(voiceData);
+        
+        return await this._createSimpleDBPromise(
+            request,
+            () => console.log(`Voice saved to IndexedDB: ${filename}`),
+            (error) => console.error('Error saving to IndexedDB:', error)
+        );
     }
 
     // テキストからハッシュ値を生成（音声ファイル名用）
@@ -128,20 +117,13 @@ export class VoicevoxSynthesizer {
     // キャッシュされた音声ファイルの存在確認（IndexedDBベース）
     async checkCachedVoice(filename) {
         try {
-            // メモリキャッシュをチェック
-            if (this.voiceCache.has(filename)) {
-                console.log(`Found in memory cache: ${filename}`);
-                return true;
-            }
+            // Check memory cache first
+            const memoryResult = await this._checkMemoryCache(filename);
+            if (memoryResult) return true;
             
-            // IndexedDBキャッシュをチェック
-            const audioBuffer = await this.getCachedVoiceFromDB(filename);
-            if (audioBuffer) {
-                // メモリキャッシュにも保存
-                this.voiceCache.set(filename, audioBuffer);
-                console.log(`Found in IndexedDB cache: ${filename}`);
-                return true;
-            }
+            // Check IndexedDB cache
+            const indexedDBResult = await this._checkAndLoadFromIndexedDB(filename);
+            if (indexedDBResult) return true;
             
             console.log(`Not found in cache: ${filename}`);
             return false;
@@ -159,24 +141,23 @@ export class VoicevoxSynthesizer {
         }
 
         try {
-            // ファイル名を生成
             const filename = await this.generateVoiceFilename(speakerId, speed, text);
 
-            // メモリキャッシュをチェック
-            if (this.voiceCache.has(filename)) {
+            // Check memory cache first
+            const memoryResult = await this._checkMemoryCache(filename);
+            if (memoryResult) {
                 console.log(`Using memory cached voice: ${filename}`);
-                return this.voiceCache.get(filename);
+                return memoryResult;
             }
 
-            // IndexedDBキャッシュをチェック
-            const cachedAudioBuffer = await this.getCachedVoiceFromDB(filename);
-            if (cachedAudioBuffer) {
+            // Check IndexedDB cache
+            const indexedDBResult = await this._checkAndLoadFromIndexedDB(filename);
+            if (indexedDBResult) {
                 console.log(`Using IndexedDB cached voice: ${filename}`);
-                this.voiceCache.set(filename, cachedAudioBuffer);
-                return cachedAudioBuffer;
+                return indexedDBResult;
             }
 
-            // 新規音声合成
+            // Synthesize new voice
             console.log(`Synthesizing new voice: ${filename}`);
             return await this.createNewVoice(text, speakerId, speed, filename);
 
@@ -189,44 +170,26 @@ export class VoicevoxSynthesizer {
     // 新しい音声を合成してキャッシュに保存
     async createNewVoice(text, speakerId, speed, filename) {
         try {
-            // Step 1: 音声クエリを作成
+            // Step 1: Create audio query
             console.log(`Creating audio query for speaker ${speakerId}, speed ${speed}`);
-            const queryResponse = await fetch(`${this.baseUrl}/audio_query?text=${encodeURIComponent(text)}&speaker=${speakerId}`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                }
-            });
-
-            if (!queryResponse.ok) {
-                throw new Error(`Audio query failed: ${queryResponse.statusText}`);
-            }
+            const queryResponse = await this._makeVoicevoxRequest(
+                `/audio_query?text=${encodeURIComponent(text)}&speaker=${speakerId}`
+            );
 
             const audioQuery = await queryResponse.json();
-            
-            // スピード設定を適用
-            audioQuery.speedScale = speed;
+            audioQuery.speedScale = speed; // Apply speed setting
 
-            // Step 2: 音声合成
+            // Step 2: Synthesize audio
             console.log('Synthesizing audio with VOICEVOX...');
-            const synthesisResponse = await fetch(`${this.baseUrl}/synthesis?speaker=${speakerId}`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(audioQuery)
-            });
-
-            if (!synthesisResponse.ok) {
-                throw new Error(`Synthesis failed: ${synthesisResponse.statusText}`);
-            }
+            const synthesisResponse = await this._makeVoicevoxRequest(
+                `/synthesis?speaker=${speakerId}`,
+                { body: JSON.stringify(audioQuery) }
+            );
 
             const audioBuffer = await synthesisResponse.arrayBuffer();
             
-            // メモリキャッシュに保存
+            // Cache in memory and IndexedDB
             this.voiceCache.set(filename, audioBuffer);
-            
-            // IndexedDBに永続保存
             await this.saveCachedVoiceToDB(filename, audioBuffer);
             console.log(`Voice synthesized and cached successfully: ${filename}`);
             
@@ -243,7 +206,7 @@ export class VoicevoxSynthesizer {
         if (!audioBuffer) return;
 
         try {
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const audioContext = this._createAudioContext();
             const decodedAudio = await audioContext.decodeAudioData(audioBuffer.slice(0));
             const source = audioContext.createBufferSource();
             source.buffer = decodedAudio;
@@ -268,65 +231,56 @@ export class VoicevoxSynthesizer {
         if (audioBuffer) {
             await this.playVoice(audioBuffer);
         } else {
-            // VOICEVOX が利用できない場合は、テキスト表示のみで時間調整
-            const estimatedDuration = text.length * 100; // 文字数 * 100ms の概算
-            await new Promise(resolve => setTimeout(resolve, estimatedDuration));
+            // Fallback timing when VOICEVOX is not available
+            await this._estimatePlaybackTime(text);
         }
     }
 
     // キャッシュクリア機能
     async clearAllCache() {
-        // メモリキャッシュをクリア
-        this.voiceCache.clear();
-        console.log('Voice memory cache cleared');
+        // Clear memory cache
+        this.clearMemoryCache();
         
-        // IndexedDBキャッシュをクリア
-        if (this.db) {
-            try {
-                const transaction = this.db.transaction(['voices'], 'readwrite');
-                const store = transaction.objectStore('voices');
-                await new Promise((resolve, reject) => {
-                    const request = store.clear();
-                    request.onsuccess = () => {
-                        console.log('IndexedDB voice cache cleared');
-                        resolve();
-                    };
-                    request.onerror = () => {
-                        console.error('Error clearing IndexedDB cache:', request.error);
-                        reject(request.error);
-                    };
-                });
-                return true;
-            } catch (error) {
-                console.error('Error clearing IndexedDB cache:', error);
-                return false;
-            }
-        }
+        // Clear IndexedDB cache
+        const transaction = this._createDBTransaction('voices', 'readwrite');
+        if (!transaction) return true;
         
-        return true;
+        const store = transaction.objectStore('voices');
+        const request = store.clear();
+        
+        const success = await this._createSimpleDBPromise(
+            request,
+            () => console.log('IndexedDB voice cache cleared'),
+            (error) => console.error('Error clearing IndexedDB cache:', error)
+        );
+        
+        return success;
     }
 
     // IndexedDBキャッシュサイズを取得
     async getCacheInfo() {
-        if (!this.db) return { count: 0, memoryCount: this.voiceCache.size };
+        const memoryCount = this.voiceCache.size;
+        
+        const transaction = this._createDBTransaction('voices', 'readonly');
+        if (!transaction) return { indexedDBCount: 0, memoryCount };
         
         try {
-            const transaction = this.db.transaction(['voices'], 'readonly');
             const store = transaction.objectStore('voices');
+            const request = store.count();
             
-            const count = await new Promise((resolve, reject) => {
-                const request = store.count();
-                request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error);
-            });
+            const count = await this._createDBPromise(
+                request,
+                null,
+                'Error getting cache info:'
+            );
             
             return {
-                indexedDBCount: count,
-                memoryCount: this.voiceCache.size
+                indexedDBCount: count || 0,
+                memoryCount: memoryCount
             };
         } catch (error) {
             console.error('Error getting cache info:', error);
-            return { indexedDBCount: 0, memoryCount: this.voiceCache.size };
+            return { indexedDBCount: 0, memoryCount };
         }
     }
 
@@ -339,5 +293,90 @@ export class VoicevoxSynthesizer {
     // VOICEVOX の利用可能性を取得
     isVoicevoxAvailable() {
         return this.isAvailable;
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _createDBTransaction(storeName, mode = 'readonly') {
+        if (!this.db) return null;
+        return this.db.transaction([storeName], mode);
+    }
+
+    _createDBPromise(request, successMessage = null, errorMessage = null) {
+        return new Promise((resolve, reject) => {
+            request.onsuccess = () => {
+                if (successMessage && request.result) {
+                    console.log(successMessage);
+                }
+                resolve(request.result);
+            };
+            request.onerror = () => {
+                if (errorMessage) {
+                    console.error(errorMessage, request.error);
+                }
+                resolve(null);
+            };
+        });
+    }
+
+    _createSimpleDBPromise(request, successCallback = null, errorCallback = null) {
+        return new Promise((resolve) => {
+            request.onsuccess = () => {
+                if (successCallback) successCallback();
+                resolve(true);
+            };
+            request.onerror = () => {
+                if (errorCallback) errorCallback(request.error);
+                resolve(false);
+            };
+        });
+    }
+
+    async _checkMemoryCache(filename) {
+        if (this.voiceCache.has(filename)) {
+            console.log(`Found in memory cache: ${filename}`);
+            return this.voiceCache.get(filename);
+        }
+        return null;
+    }
+
+    async _checkAndLoadFromIndexedDB(filename) {
+        const audioBuffer = await this.getCachedVoiceFromDB(filename);
+        if (audioBuffer) {
+            // Cache in memory for faster access
+            this.voiceCache.set(filename, audioBuffer);
+            console.log(`Found in IndexedDB cache: ${filename}`);
+            return audioBuffer;
+        }
+        return null;
+    }
+
+    async _makeVoicevoxRequest(endpoint, options = {}) {
+        const url = `${this.baseUrl}${endpoint}`;
+        console.log(`Making VOICEVOX request: ${endpoint}`);
+        
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            },
+            ...options
+        });
+
+        if (!response.ok) {
+            throw new Error(`VOICEVOX request failed (${endpoint}): ${response.statusText}`);
+        }
+
+        return response;
+    }
+
+    _createAudioContext() {
+        return new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    async _estimatePlaybackTime(text) {
+        // Fallback timing estimation based on text length
+        const estimatedDuration = text.length * 100; // 文字数 * 100ms の概算
+        await new Promise(resolve => setTimeout(resolve, estimatedDuration));
     }
 }

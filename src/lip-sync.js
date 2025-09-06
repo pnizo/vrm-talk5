@@ -107,9 +107,42 @@ export class LipSyncSystem {
     }
 
     detectPhoneme() {
+        const phonemeScores = this._calculatePhonemeScores();
+        return this._findBestPhoneme(phonemeScores);
+    }
+
+    updatePhoneme(vrm, newPhoneme) {
+        this._updatePhonemeHistory(newPhoneme);
+        
+        const smoothedPhoneme = this.getSmoothedPhoneme();
+        
+        if (smoothedPhoneme !== this.currentPhoneme) {
+            this.currentPhoneme = smoothedPhoneme;
+            this._applyPhonemeToVRM(vrm, smoothedPhoneme);
+        }
+    }
+
+    getSmoothedPhoneme() {
+        if (this.phonemeHistory.length === 0) return null;
+        
+        const phonemeCounts = this._countPhonemes();
+        const mostFrequent = this._findMostFrequentPhoneme(phonemeCounts);
+        
+        const threshold = Math.ceil(this.phonemeHistory.length * this.smoothingFactor);
+        return phonemeCounts[mostFrequent] >= threshold ? mostFrequent : null;
+    }
+
+    setPhonemeManually(vrm, phoneme) {
+        if (this.facialAnimation) {
+            const validPhoneme = phoneme && this.facialAnimation.phonemes[phoneme] ? phoneme : null;
+            this._applyPhonemeToVRM(vrm, validPhoneme);
+        }
+    }
+
+    // Helper methods to reduce code duplication
+    _calculatePhonemeScores() {
         const sampleRate = this.audioContext.sampleRate;
         const binSize = sampleRate / this.analyzer.fftSize;
-        
         const phonemeScores = {};
         
         Object.entries(this.phonemeThresholds).forEach(([phoneme, config]) => {
@@ -124,13 +157,13 @@ export class LipSyncSystem {
                 count++;
             }
             
-            if (count > 0) {
-                phonemeScores[phoneme] = (energy / count / 255.0);
-            } else {
-                phonemeScores[phoneme] = 0;
-            }
+            phonemeScores[phoneme] = count > 0 ? (energy / count / 255.0) : 0;
         });
         
+        return phonemeScores;
+    }
+
+    _findBestPhoneme(phonemeScores) {
         let bestPhoneme = null;
         let bestScore = 0;
         
@@ -144,37 +177,24 @@ export class LipSyncSystem {
         return bestPhoneme;
     }
 
-    updatePhoneme(vrm, newPhoneme) {
+    _updatePhonemeHistory(newPhoneme) {
         this.phonemeHistory.push(newPhoneme);
         if (this.phonemeHistory.length > 5) {
             this.phonemeHistory.shift();
         }
-        
-        const smoothedPhoneme = this.getSmoothedPhoneme();
-        
-        if (smoothedPhoneme !== this.currentPhoneme) {
-            this.currentPhoneme = smoothedPhoneme;
-            
-            if (this.facialAnimation) {
-                if (smoothedPhoneme) {
-                    this.facialAnimation.transitionToPhoneme(vrm, smoothedPhoneme, 0.8, this.phonemeTransitionDuration);
-                } else {
-                    this.facialAnimation.clearPhonemes(vrm);
-                }
-            }
-        }
     }
 
-    getSmoothedPhoneme() {
-        if (this.phonemeHistory.length === 0) return null;
-        
+    _countPhonemes() {
         const phonemeCounts = {};
         this.phonemeHistory.forEach(phoneme => {
             if (phoneme) {
                 phonemeCounts[phoneme] = (phonemeCounts[phoneme] || 0) + 1;
             }
         });
-        
+        return phonemeCounts;
+    }
+
+    _findMostFrequentPhoneme(phonemeCounts) {
         let mostFrequent = null;
         let maxCount = 0;
         
@@ -185,32 +205,17 @@ export class LipSyncSystem {
             }
         });
         
-        const threshold = Math.ceil(this.phonemeHistory.length * this.smoothingFactor);
-        return maxCount >= threshold ? mostFrequent : null;
+        return mostFrequent;
     }
 
-    setPhonemeManually(vrm, phoneme) {
-        if (this.facialAnimation) {
-            if (phoneme && this.facialAnimation.phonemes[phoneme]) {
-                this.facialAnimation.transitionToPhoneme(vrm, phoneme, 0.8, this.phonemeTransitionDuration);
-            } else {
-                this.facialAnimation.clearPhonemes(vrm);
-            }
+    _applyPhonemeToVRM(vrm, phoneme) {
+        if (!this.facialAnimation) return;
+        
+        if (phoneme) {
+            this.facialAnimation.transitionToPhoneme(vrm, phoneme, 0.8, this.phonemeTransitionDuration);
+        } else {
+            this.facialAnimation.clearPhonemes(vrm);
         }
     }
 
-    getFrequencyData() {
-        if (!this.analyzer) return null;
-        
-        this.analyzer.getByteFrequencyData(this.dataArray);
-        return Array.from(this.dataArray);
-    }
-
-    getCurrentPhoneme() {
-        return this.currentPhoneme;
-    }
-
-    isActive() {
-        return this.isAnalyzing;
-    }
 }

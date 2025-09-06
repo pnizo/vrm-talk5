@@ -79,9 +79,25 @@ VRM Talk 5のメイン設定ファイルです。システム全体の基本設�
   "style": "normal",              // フォントスタイル（"normal", "italic", "bold"）
   "color": "#FFEFEF",             // 文字色
   "border_color": "#7F2F2F",      // 縁取り色
-  "border_width": 6               // 縁取り幅（px）
+  "border_width": 6,              // 縁取り幅（px）
+  "align": "center",              // テキスト整列 ("left", "center", "right")
+  "line_height": 1.5,             // 行間倍率（オプション、1.5 = 150%）
+  "line_spacing": 10              // 行間ピクセル値（オプション、line_heightと併用不可）
 }
 ```
+
+#### テキスト整列（align）
+- `"left"`: 左寄せ
+- `"center"`: 中央揃え（デフォルト）
+- `"right"`: 右寄せ
+
+#### 行間設定
+以下のどちらか一方を指定：
+
+- `line_height`: 倍率指定（例：1.5 = フォントサイズの1.5倍の行の高さ）
+- `line_spacing`: ピクセル指定（例：10 = 10ピクセルの行間）
+
+未指定の場合、テロップは20%、メディア表示は30%の行間が適用されます。
 
 ### 特殊フォントタイプ
 

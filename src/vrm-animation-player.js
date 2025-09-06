@@ -77,15 +77,9 @@ export class VRMAnimationPlayer {
                 // Reset bones to T-pose before applying new animation
                 this.resetBonesToTPose();
                 
-                // Create the new action
+                // Create and configure the new action
                 const newAction = this.mixer.clipAction(clip);
-                
-                // Configure the new action
-                newAction.reset();
-                newAction.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
-                newAction.clampWhenFinished = !loop;
-                newAction.setEffectiveWeight(1.0);
-                newAction.enabled = true;
+                this._configureAnimationAction(newAction, loop);
                 
                 // Add debug logging for animation events
                 if (!loop) {
@@ -197,11 +191,8 @@ export class VRMAnimationPlayer {
             this.currentAction = null;
             this.currentAnimation = null;
             
-            // Restore VRM 0.x Z-axis flip if needed (preserve other transformations)
-            if (this.isVRM0x && this.vrm.scene.scale.z !== -1) {
-                console.log('Restoring VRM 0.x Z-axis flip after animation finish');
-                this.vrm.scene.scale.z = -1;
-            }
+            // Restore VRM 0.x Z-axis flip if needed
+            this._restoreVRM0xFlip();
             
             // Start breathing motion (no T-pose reset needed here)
             this.startBreathing();
@@ -231,83 +222,12 @@ export class VRMAnimationPlayer {
     }
     
     updateBreathing(deltaTime) {
-        this.breathingTime += deltaTime;
-        
-        // Breathing cycle: 4 seconds (2 seconds in, 2 seconds out)
-        const breathingCycle = 4.0;
-        const cycleTime = this.breathingTime % breathingCycle;
-        
-        // Calculate breathing amplitude (sine wave)
-        const breathingPhase = (cycleTime / breathingCycle) * Math.PI * 2;
-        let breathingIntensity = Math.sin(breathingPhase) * 0.006; // Small chest movement
-        
-        // Get the scene's scale and world scale to compensate for scaling
-        const sceneScale = this.vrm.scene.scale;
-        const worldScale = this.vrm.scene.getWorldScale(new THREE.Vector3());
-        
-        // Debug log for first few frames (suppressed)
-        
-        // Check if this is a very large model (like clara.vrm)
-        // Get the bounding box of the model to determine scale factor
-        const bbox = new THREE.Box3().setFromObject(this.vrm.scene);
-        const modelHeight = bbox.max.y - bbox.min.y;
-        
-        // Normal VRM models are around 1.6-2.0 units tall
-        const normalHeight = 1.8;
-        const sizeRatio = modelHeight / normalHeight;
-        
-        // Compensate for both world scale and model size
-        let scaleCompensation = Math.max(Math.abs(worldScale.x), Math.abs(worldScale.y), Math.abs(worldScale.z));
-        scaleCompensation *= sizeRatio;
-        
-        // Debug log for compensation calculation (suppressed)
-        
-        // Adjust breathing intensity based on scale compensation
-        const originalIntensity = breathingIntensity;
-        breathingIntensity = breathingIntensity / scaleCompensation;
-        
-        // Debug log for intensity adjustment (suppressed)
+        const breathingIntensity = this._calculateBreathingIntensity(deltaTime);
         
         // Apply breathing motion to chest/spine bones
-        this.vrm.scene.traverse((obj) => {
-            if (obj.isBone) {
-                // Apply to chest, spine, or upper body bones
-                if (obj.name.includes('Chest') || obj.name.includes('Spine') || obj.name.includes('UpperChest')) {
-                    
-                    // Debug log for first few breathing cycles (suppressed)
-                    
-                    // Store original position if not yet stored
-                    if (!obj.userData.originalPosition) {
-                        obj.userData.originalPosition = {
-                            x: obj.position.x,
-                            y: obj.position.y,
-                            z: obj.position.z
-                        };
-                    }
-                    
-                    // Store original rotation if not yet stored
-                    if (!obj.userData.originalRotation) {
-                        obj.userData.originalRotation = {
-                            x: obj.rotation.x,
-                            y: obj.rotation.y,
-                            z: obj.rotation.z
-                        };
-                    }
-                    
-                    const originalPos = obj.userData.originalPosition;
-                    const originalRot = obj.userData.originalRotation;
-                    
-                    // Apply breathing motion using local coordinate system
-                    // For Z-axis flipped models, adjust the direction
-                    const breathingDirection = sceneScale.z < 0 ? -breathingIntensity : breathingIntensity;
-                    
-                    obj.position.z = originalPos.z + breathingDirection;
-                    
-                    // Apply rotational breathing motion (reduced for stability)
-                    obj.rotation.x = originalRot.x + (breathingDirection * 0.2);
-                    
-                    // Debug log for applied values (suppressed)
-                }
+        this._traverseBones((obj) => {
+            if (this._isBreathingBone(obj.name)) {
+                this._applyBreathingToBone(obj, breathingIntensity);
             }
         });
     }
@@ -315,23 +235,21 @@ export class VRMAnimationPlayer {
         // Capture the original T-pose when VRM is loaded
         this.originalTPose = new Map();
         
-        this.vrm.scene.traverse((obj) => {
-            if (obj.isBone) {
-                // Store original position
-                this.originalTPose.set(obj.name + '.position', {
-                    x: obj.position.x,
-                    y: obj.position.y,
-                    z: obj.position.z
-                });
-                
-                // Store original rotation
-                this.originalTPose.set(obj.name + '.quaternion', {
-                    x: obj.quaternion.x,
-                    y: obj.quaternion.y,
-                    z: obj.quaternion.z,
-                    w: obj.quaternion.w
-                });
-            }
+        this._traverseBones((obj) => {
+            // Store original position
+            this.originalTPose.set(obj.name + '.position', {
+                x: obj.position.x,
+                y: obj.position.y,
+                z: obj.position.z
+            });
+            
+            // Store original rotation
+            this.originalTPose.set(obj.name + '.quaternion', {
+                x: obj.quaternion.x,
+                y: obj.quaternion.y,
+                z: obj.quaternion.z,
+                w: obj.quaternion.w
+            });
         });
         
         console.log(`Captured T-pose: ${this.originalTPose.size / 2} bones`);
@@ -346,63 +264,35 @@ export class VRMAnimationPlayer {
         console.log('Resetting all bones to T-pose and clearing animation state');
         
         // Stop all current actions and reset AnimationMixer
-        if (this.mixer) {
-            // Stop all actions immediately
-            const actions = this.mixer._actions;
-            for (let i = 0; i < actions.length; i++) {
-                const action = actions[i];
-                action.stop();
-                action.reset();
-                action.setEffectiveWeight(0);
-            }
-            
-            // Note: Don't update mixer here to avoid T-pose flash
-        }
+        this._stopAllMixerActions();
+        // Note: Don't update mixer here to avoid T-pose flash
         
         // Reset all bones to their original T-pose values
-        this.vrm.scene.traverse((obj) => {
-            if (obj.isBone) {
-                const originalPos = this.originalTPose.get(obj.name + '.position');
-                const originalRot = this.originalTPose.get(obj.name + '.quaternion');
-                
-                if (originalPos) {
-                    obj.position.set(originalPos.x, originalPos.y, originalPos.z);
-                }
-                
-                if (originalRot) {
-                    obj.quaternion.set(originalRot.x, originalRot.y, originalRot.z, originalRot.w);
-                }
-                
-                // Clear any userData that might have been set by breathing motion
-                if (obj.userData.originalPosition) {
-                    delete obj.userData.originalPosition;
-                }
-                if (obj.userData.originalRotation) {
-                    delete obj.userData.originalRotation;
-                }
-                
-                // Ensure matrix is updated
-                obj.updateMatrix();
-                obj.updateMatrixWorld(true);
+        this._traverseBones((obj) => {
+            const originalPos = this.originalTPose.get(obj.name + '.position');
+            const originalRot = this.originalTPose.get(obj.name + '.quaternion');
+            
+            if (originalPos) {
+                obj.position.set(originalPos.x, originalPos.y, originalPos.z);
             }
+            
+            if (originalRot) {
+                obj.quaternion.set(originalRot.x, originalRot.y, originalRot.z, originalRot.w);
+            }
+            
+            // Clear any userData that might have been set by breathing motion
+            this._clearUserDataTransforms(obj);
+            
+            // Ensure matrix is updated
+            obj.updateMatrix();
+            obj.updateMatrixWorld(true);
         });
         
         // Reset VRM-specific components
-        if (this.vrm.humanoid) {
-            // Reset humanoid bone references
-            this.vrm.humanoid.resetNormalizedPose();
-        }
+        this._resetVRMComponents();
         
-        // Reset SpringBone if available
-        if (this.vrm.springBoneManager) {
-            this.vrm.springBoneManager.reset();
-        }
-        
-        // Restore VRM 0.x Z-axis flip if needed (preserve other transformations)
-        if (this.isVRM0x && this.vrm.scene.scale.z !== -1) {
-            console.log('Restoring VRM 0.x Z-axis flip after T-pose reset');
-            this.vrm.scene.scale.z = -1;
-        }
+        // Restore VRM 0.x Z-axis flip if needed
+        this._restoreVRM0xFlip();
         
         console.log('Bones reset to T-pose and animation state cleared');
     }
@@ -455,5 +345,147 @@ export class VRMAnimationPlayer {
         
         this.currentAction = null;
         this.currentAnimation = null;
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _restoreVRM0xFlip() {
+        if (this.isVRM0x && this.vrm.scene.scale.z !== -1) {
+            console.log('Restoring VRM 0.x Z-axis flip');
+            this.vrm.scene.scale.z = -1;
+        }
+    }
+
+    _traverseBones(callback) {
+        this.vrm.scene.traverse((obj) => {
+            if (obj.isBone) {
+                callback(obj);
+            }
+        });
+    }
+
+    _storeOriginalTransform(obj, transformType) {
+        const propertyName = `original${transformType.charAt(0).toUpperCase() + transformType.slice(1)}`;
+        
+        if (!obj.userData[propertyName]) {
+            if (transformType === 'position' || transformType === 'Position') {
+                obj.userData[propertyName] = {
+                    x: obj.position.x,
+                    y: obj.position.y,
+                    z: obj.position.z
+                };
+            } else if (transformType === 'rotation' || transformType === 'Rotation') {
+                obj.userData[propertyName] = {
+                    x: obj.rotation.x,
+                    y: obj.rotation.y,
+                    z: obj.rotation.z
+                };
+            } else if (transformType === 'quaternion') {
+                obj.userData[propertyName] = {
+                    x: obj.quaternion.x,
+                    y: obj.quaternion.y,
+                    z: obj.quaternion.z,
+                    w: obj.quaternion.w
+                };
+            }
+        }
+    }
+
+    _clearUserDataTransforms(obj) {
+        if (obj.userData.originalPosition) {
+            delete obj.userData.originalPosition;
+        }
+        if (obj.userData.originalRotation) {
+            delete obj.userData.originalRotation;
+        }
+    }
+
+    _configureAnimationAction(action, loop) {
+        action.reset();
+        action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
+        action.clampWhenFinished = !loop;
+        action.setEffectiveWeight(1.0);
+        action.enabled = true;
+        return action;
+    }
+
+    _stopAllMixerActions() {
+        if (this.mixer) {
+            const actions = this.mixer._actions;
+            for (let i = 0; i < actions.length; i++) {
+                const action = actions[i];
+                action.stop();
+                action.reset();
+                action.setEffectiveWeight(0);
+            }
+        }
+    }
+
+    _resetVRMComponents() {
+        // Reset humanoid bone references
+        if (this.vrm.humanoid) {
+            this.vrm.humanoid.resetNormalizedPose();
+        }
+        
+        // Reset SpringBone if available
+        if (this.vrm.springBoneManager) {
+            this.vrm.springBoneManager.reset();
+        }
+    }
+
+    _isBreathingBone(boneName) {
+        return boneName.includes('Chest') || boneName.includes('Spine') || boneName.includes('UpperChest');
+    }
+
+    _calculateBreathingIntensity(deltaTime) {
+        this.breathingTime += deltaTime;
+        
+        // Breathing cycle: 4 seconds (2 seconds in, 2 seconds out)
+        const breathingCycle = 4.0;
+        const cycleTime = this.breathingTime % breathingCycle;
+        
+        // Calculate breathing amplitude (sine wave)
+        const breathingPhase = (cycleTime / breathingCycle) * Math.PI * 2;
+        let breathingIntensity = Math.sin(breathingPhase) * 0.006; // Small chest movement
+        
+        return this._compensateForScale(breathingIntensity);
+    }
+
+    _compensateForScale(intensity) {
+        // Get the scene's scale and world scale to compensate for scaling
+        const worldScale = this.vrm.scene.getWorldScale(new THREE.Vector3());
+        
+        // Get the bounding box of the model to determine scale factor
+        const bbox = new THREE.Box3().setFromObject(this.vrm.scene);
+        const modelHeight = bbox.max.y - bbox.min.y;
+        
+        // Normal VRM models are around 1.6-2.0 units tall
+        const normalHeight = 1.8;
+        const sizeRatio = modelHeight / normalHeight;
+        
+        // Compensate for both world scale and model size
+        let scaleCompensation = Math.max(Math.abs(worldScale.x), Math.abs(worldScale.y), Math.abs(worldScale.z));
+        scaleCompensation *= sizeRatio;
+        
+        return intensity / scaleCompensation;
+    }
+
+    _applyBreathingToBone(obj, breathingIntensity) {
+        const sceneScale = this.vrm.scene.scale;
+        
+        // Store original transforms
+        this._storeOriginalTransform(obj, 'position');
+        this._storeOriginalTransform(obj, 'rotation');
+        
+        const originalPos = obj.userData.originalPosition;
+        const originalRot = obj.userData.originalRotation;
+        
+        // Apply breathing motion using local coordinate system
+        // For Z-axis flipped models, adjust the direction
+        const breathingDirection = sceneScale.z < 0 ? -breathingIntensity : breathingIntensity;
+        
+        obj.position.z = originalPos.z + breathingDirection;
+        
+        // Apply rotational breathing motion (reduced for stability)
+        obj.rotation.x = originalRot.x + (breathingDirection * 0.2);
     }
 }

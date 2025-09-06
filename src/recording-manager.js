@@ -72,10 +72,8 @@ export class RecordingManager {
             this.processRecordedVideo();
         };
 
-        // Disable record button, enable during recording UI
-        const recordBtn = document.getElementById('record-scenario');
-        recordBtn.disabled = true;
-        recordBtn.textContent = 'Recording...';
+        // Update recording button state
+        this._updateRecordingButton(true);
 
         this.vrmTalkSystem.updateStatus('Recording scenario...', 'loading');
 
@@ -141,9 +139,7 @@ export class RecordingManager {
         this.vrmTalkSystem.isPlaying = false;
 
         // Reset record button
-        const recordBtn = document.getElementById('record-scenario');
-        recordBtn.disabled = false;
-        recordBtn.textContent = 'Record Scenario';
+        this._updateRecordingButton(false);
 
         this.vrmTalkSystem.updateStatus('Processing recording...', 'loading');
     }
@@ -264,6 +260,71 @@ Where N is scene number and soundfile is the original filename
         document.body.removeChild(a);
     }
 
+    // Helper methods for consolidating duplicate logic
+    _calculateRelativeStartTime(recordingStartTime) {
+        return recordingStartTime ? (performance.now() - recordingStartTime) / 1000 : 0;
+    }
+
+    _generateAudioFileName(sceneNumber, speaker) {
+        return `scene_${sceneNumber}_${speaker}.wav`;
+    }
+
+    _generateSoundFileName(sceneNumber, soundFile) {
+        return `se_${sceneNumber}_${soundFile.replace(/[^a-zA-Z0-9.]/g, '_')}`;
+    }
+
+    _storeAudioTiming(audioFileName, relativeStartTime, text, duration, sceneNumber) {
+        this.audioTimings.push({
+            audioFile: audioFileName,
+            startTime: relativeStartTime,
+            text: text,
+            duration: duration,
+            index: sceneNumber
+        });
+    }
+
+    _storeSoundTiming(seFileName, originalFile, relativeStartTime, volumeScale, sceneNumber) {
+        this.soundEffectTimings.push({
+            soundFile: seFileName,
+            originalFile: originalFile,
+            startTime: relativeStartTime,
+            volumeScale: volumeScale,
+            index: sceneNumber
+        });
+    }
+
+    _updateRecordingButton(isRecording) {
+        const recordBtn = document.getElementById('record-scenario');
+        recordBtn.disabled = isRecording;
+        recordBtn.textContent = isRecording ? 'Recording...' : 'Record Scenario';
+    }
+
+    async _decodeAudioBuffer(audioBuffer) {
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        return await audioContext.decodeAudioData(audioBuffer.slice(0));
+    }
+
+    async _playAudioWithCleanup(audioBlob, volumeScale = 1.0) {
+        const soundUrl = URL.createObjectURL(audioBlob);
+        const audio = new Audio(soundUrl);
+        audio.volume = Math.min(volumeScale, 1.0);
+        
+        return new Promise((resolve) => {
+            const cleanup = () => {
+                URL.revokeObjectURL(soundUrl);
+                resolve();
+            };
+            
+            audio.addEventListener('ended', cleanup);
+            audio.addEventListener('error', (error) => {
+                console.error('Audio playback error:', error);
+                cleanup();
+            });
+            
+            audio.play();
+        });
+    }
+
     async handleVoiceForRecording(text, speakerId, speed, speaker, sceneNumber, recordingStartTime) {
         console.log(`Recording voice with lip-sync: "${text}" (speaker: ${speakerId}, character: ${speaker})`);
 
@@ -271,23 +332,16 @@ Where N is scene number and soundfile is the original filename
         
         if (audioBuffer) {
             // Store audio buffer for later export
-            const audioFileName = `scene_${sceneNumber}_${speaker}.wav`;
+            const audioFileName = this._generateAudioFileName(sceneNumber, speaker);
             this.sceneAudioBuffers.set(audioFileName, audioBuffer);
 
             // Get audio duration and record timing
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            const decodedAudio = await audioContext.decodeAudioData(audioBuffer.slice(0));
+            const decodedAudio = await this._decodeAudioBuffer(audioBuffer);
             const duration = decodedAudio.duration;
 
-            if (recordingStartTime) {
-                const relativeStartTime = (performance.now() - recordingStartTime) / 1000;
-                this.audioTimings.push({
-                    audioFile: audioFileName,
-                    startTime: relativeStartTime,
-                    text: text,
-                    duration: duration,
-                    index: sceneNumber
-                });
+            const relativeStartTime = this._calculateRelativeStartTime(recordingStartTime);
+            if (relativeStartTime > 0) {
+                this._storeAudioTiming(audioFileName, relativeStartTime, text, duration, sceneNumber);
             }
 
             // Play with lip-sync during recording
@@ -339,40 +393,17 @@ Where N is scene number and soundfile is the original filename
             const soundArrayBuffer = await soundBlob.arrayBuffer();
             
             // Store sound effect for later export
-            const seFileName = `se_${sceneNumber}_${soundFile.replace(/[^a-zA-Z0-9.]/g, '_')}`;
+            const seFileName = this._generateSoundFileName(sceneNumber, soundFile);
             this.soundEffectBuffers.set(seFileName, soundArrayBuffer);
             
             // Record timing
-            if (recordingStartTime) {
-                const relativeStartTime = (performance.now() - recordingStartTime) / 1000;
-                this.soundEffectTimings.push({
-                    soundFile: seFileName,
-                    originalFile: soundFile,
-                    startTime: relativeStartTime,
-                    volumeScale: volumeScale,
-                    index: sceneNumber
-                });
+            const relativeStartTime = this._calculateRelativeStartTime(recordingStartTime);
+            if (relativeStartTime > 0) {
+                this._storeSoundTiming(seFileName, soundFile, relativeStartTime, volumeScale, sceneNumber);
             }
             
-            // Play sound during recording
-            const soundUrl = URL.createObjectURL(soundBlob);
-            const audio = new Audio(soundUrl);
-            audio.volume = Math.min(volumeScale, 1.0);
-            
-            return new Promise((resolve) => {
-                audio.addEventListener('ended', () => {
-                    URL.revokeObjectURL(soundUrl);
-                    resolve();
-                });
-                
-                audio.addEventListener('error', (error) => {
-                    console.error(`Error playing SE ${soundFile}:`, error);
-                    URL.revokeObjectURL(soundUrl);
-                    resolve();
-                });
-                
-                audio.play();
-            });
+            // Play sound during recording with cleanup handling
+            return await this._playAudioWithCleanup(soundBlob, volumeScale);
             
         } catch (error) {
             console.error(`Error handling SE for recording ${soundFile}:`, error);

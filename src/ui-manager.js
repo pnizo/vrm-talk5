@@ -28,45 +28,48 @@ export class UIManager {
         const animationSelect = document.getElementById('animation-select');
         const characterSelect = document.getElementById('character-select');
 
-        // Event listeners
-        scenarioFile.addEventListener('change', (e) => this.vrmTalkSystem.loadScenarioFile(e));
-        playBtn.addEventListener('click', () => this.vrmTalkSystem.playScenario());
-        stopBtn.addEventListener('click', () => this.vrmTalkSystem.stopScenario());
-        recordBtn.addEventListener('click', () => this.vrmTalkSystem.recordScenario());
-        buildVoiceCacheBtn.addEventListener('click', () => this.vrmTalkSystem.buildVoiceCache());
-        clearVoiceCacheBtn.addEventListener('click', () => this.vrmTalkSystem.clearVoiceCache());
+        // Main control event listeners
+        this._addEventListeners([
+            { id: 'scenario-file', event: 'change', handler: (e) => this.vrmTalkSystem.loadScenarioFile(e) },
+            { id: 'play-scenario', event: 'click', handler: () => this.vrmTalkSystem.playScenario() },
+            { id: 'stop-scenario', event: 'click', handler: () => this.vrmTalkSystem.stopScenario() },
+            { id: 'record-scenario', event: 'click', handler: () => this.vrmTalkSystem.recordScenario() },
+            { id: 'build-voice-cache', event: 'click', handler: () => this.vrmTalkSystem.buildVoiceCache() },
+            { id: 'clear-voice-cache', event: 'click', handler: () => this.vrmTalkSystem.clearVoiceCache() }
+        ]);
 
-        animationSpeed.addEventListener('input', (e) => {
-            this.vrmTalkSystem.animationManager.animationSpeed = parseFloat(e.target.value);
-            speedValue.textContent = this.vrmTalkSystem.animationManager.animationSpeed + 'x';
-        });
-
-        // Handle VRM file uploads
-        vrmAFile.addEventListener('change', (e) => this.vrmTalkSystem.handleVRMUpload(e, 'A'));
-        vrmBFile.addEventListener('change', (e) => this.vrmTalkSystem.handleVRMUpload(e, 'B'));
-        backgroundFile.addEventListener('change', (e) => this.vrmTalkSystem.handleBackgroundUpload(e));
-        vrmaFiles.addEventListener('change', (e) => {
-            console.log('VRMA file input changed, event:', e);
-            console.log('Files selected:', e.target.files);
-            console.log('Files length:', e.target.files ? e.target.files.length : 'null');
-            this.vrmTalkSystem.handleVRMAUpload(e);
+        // Animation speed control with custom callback
+        this._setupSliderControl('animation-speed', 'speed-value', (value) => {
+            this.vrmTalkSystem.animationManager.animationSpeed = parseFloat(value);
+            document.getElementById('speed-value').textContent = parseFloat(value) + 'x';
         });
 
-        // Add click handler for debugging
-        vrmaFiles.addEventListener('click', () => {
-            console.log('VRMA file input clicked');
-        });
+        // File upload event listeners
+        this._addEventListeners([
+            { id: 'vrm-a-file', event: 'change', handler: (e) => this.vrmTalkSystem.handleVRMUpload(e, 'A') },
+            { id: 'vrm-b-file', event: 'change', handler: (e) => this.vrmTalkSystem.handleVRMUpload(e, 'B') },
+            { id: 'background-file', event: 'change', handler: (e) => this.vrmTalkSystem.handleBackgroundUpload(e) },
+            { id: 'vrma-files', event: 'change', handler: (e) => {
+                console.log('VRMA file input changed, event:', e);
+                console.log('Files selected:', e.target.files);
+                console.log('Files length:', e.target.files ? e.target.files.length : 'null');
+                this.vrmTalkSystem.handleVRMAUpload(e);
+            }},
+            { id: 'vrma-files', event: 'click', handler: () => console.log('VRMA file input clicked') }
+        ]);
 
-        // Animation controls
-        playAnimationBtn.addEventListener('click', () => {
-            this.vrmTalkSystem.animationManager.playSelectedAnimation(this.vrmTalkSystem.vrmaPlayerA, this.vrmTalkSystem.vrmaPlayerB);
-        });
-        stopAnimationBtn.addEventListener('click', () => {
-            this.vrmTalkSystem.animationManager.stopSelectedAnimation(this.vrmTalkSystem.vrmaPlayerA, this.vrmTalkSystem.vrmaPlayerB);
-        });
-        animationSelect.addEventListener('change', () => {
-            this.vrmTalkSystem.animationManager.updateAnimationButtons();
-        });
+        // Animation control event listeners
+        this._addEventListeners([
+            { id: 'play-animation', event: 'click', handler: () => 
+                this.vrmTalkSystem.animationManager.playSelectedAnimation(this.vrmTalkSystem.vrmaPlayerA, this.vrmTalkSystem.vrmaPlayerB)
+            },
+            { id: 'stop-animation', event: 'click', handler: () => 
+                this.vrmTalkSystem.animationManager.stopSelectedAnimation(this.vrmTalkSystem.vrmaPlayerA, this.vrmTalkSystem.vrmaPlayerB)
+            },
+            { id: 'animation-select', event: 'change', handler: () => 
+                this.vrmTalkSystem.animationManager.updateAnimationButtons()
+            }
+        ]);
 
         // Facial animation controls
         this.setupFacialAnimationControls();
@@ -83,66 +86,57 @@ export class UIManager {
 
     setupFacialAnimationControls() {
         const expressionSelect = document.getElementById('expression-select');
-        const setExpressionBtn = document.getElementById('set-expression');
         const phonemeSelect = document.getElementById('phoneme-select');
-        const setPhonemeBtn = document.getElementById('set-phoneme');
-        const characterSelect = document.getElementById('character-select');
 
-        setExpressionBtn.addEventListener('click', () => {
-            const expression = expressionSelect.value;
-            const character = characterSelect.value === 'A' ? 'character_a' : 'character_b';
-            this.vrmTalkSystem.setCharacterExpression(character, expression);
-        });
-
-        setPhonemeBtn.addEventListener('click', () => {
-            const phoneme = phonemeSelect.value || null;
-            const character = characterSelect.value === 'A' ? 'character_a' : 'character_b';
-            const vrm = character === 'character_a' ? this.vrmTalkSystem.vrmA : this.vrmTalkSystem.vrmB;
-            const lipSync = character === 'character_a' ? this.vrmTalkSystem.lipSyncA : this.vrmTalkSystem.lipSyncB;
-            
-            if (lipSync && vrm) {
-                lipSync.setPhonemeManually(vrm, phoneme);
+        this._addEventListeners([
+            {
+                id: 'set-expression',
+                event: 'click',
+                handler: () => {
+                    const expression = expressionSelect.value;
+                    const character = this._getSelectedCharacter();
+                    this.vrmTalkSystem.setCharacterExpression(character, expression);
+                }
+            },
+            {
+                id: 'set-phoneme',
+                event: 'click',
+                handler: () => {
+                    const phoneme = phonemeSelect.value || null;
+                    const character = this._getSelectedCharacter();
+                    const vrm = this._getVRMByCharacter(character);
+                    const lipSync = this._getLipSyncByCharacter(character);
+                    
+                    if (lipSync && vrm) {
+                        lipSync.setPhonemeManually(vrm, phoneme);
+                    }
+                }
             }
-        });
+        ]);
     }
 
     setupSpringBoneControls() {
-        const dampingSlider = document.getElementById('damping-slider');
-        const dampingValue = document.getElementById('damping-value');
-        const stiffnessSlider = document.getElementById('stiffness-slider');
-        const stiffnessValue = document.getElementById('stiffness-value');
-        const gravitySlider = document.getElementById('gravity-slider');
-        const gravityValue = document.getElementById('gravity-value');
-        const applySpringBoneBtn = document.getElementById('apply-springbone');
-        const characterSelect = document.getElementById('character-select');
+        // Setup slider controls with value displays
+        this._setupSliderControl('damping-slider', 'damping-value');
+        this._setupSliderControl('stiffness-slider', 'stiffness-value');
+        this._setupSliderControl('gravity-slider', 'gravity-value');
 
-        dampingSlider.addEventListener('input', (e) => {
-            dampingValue.textContent = e.target.value;
-        });
-
-        stiffnessSlider.addEventListener('input', (e) => {
-            stiffnessValue.textContent = e.target.value;
-        });
-
-        gravitySlider.addEventListener('input', (e) => {
-            gravityValue.textContent = e.target.value;
-        });
-
-        applySpringBoneBtn.addEventListener('click', () => {
-            const settings = {
-                dampingRatio: parseFloat(dampingSlider.value),
-                stiffness: parseFloat(stiffnessSlider.value),
-                gravityPower: parseFloat(gravitySlider.value),
-                enabled: true
-            };
-
-            const character = characterSelect.value === 'A' ? 'character_a' : 'character_b';
-            const vrm = character === 'character_a' ? this.vrmTalkSystem.vrmA : this.vrmTalkSystem.vrmB;
-            
-            if (vrm) {
-                this.vrmTalkSystem.adjustSpringBoneSettings(vrm, settings);
+        // Setup apply button
+        this._addEventListeners([
+            {
+                id: 'apply-springbone',
+                event: 'click',
+                handler: () => {
+                    const settings = this._getSpringBoneSettings();
+                    const character = this._getSelectedCharacter();
+                    const vrm = this._getVRMByCharacter(character);
+                    
+                    if (vrm) {
+                        this.vrmTalkSystem.adjustSpringBoneSettings(vrm, settings);
+                    }
+                }
             }
-        });
+        ]);
     }
 
     setupMediaDisplayControls() {
@@ -156,21 +150,13 @@ export class UIManager {
 
         addTextBtn.addEventListener('click', async () => {
             const textInput = document.getElementById('media-text-input');
-            const fontType = document.getElementById('media-text-fonttype');
-            const offsetX = document.getElementById('media-text-offsetx');
-            const offsetY = document.getElementById('media-text-offsety');
-
             const text = textInput.value.trim();
             if (!text) {
                 alert('Please enter text to display');
                 return;
             }
 
-            const options = {
-                fontType: fontType.value,
-                offsetX: parseFloat(offsetX.value) || 0,
-                offsetY: parseFloat(offsetY.value) || 0
-            };
+            const options = this._gatherMediaOptions('media-text');
 
             try {
                 const textId = await this.vrmTalkSystem.mediaDisplaySystem.addTextDisplay(text, options);
@@ -184,25 +170,14 @@ export class UIManager {
         });
 
         addImageBtn.addEventListener('click', () => {
-            const imageFile = document.getElementById('media-image-file');
-            const scale = document.getElementById('media-image-scale');
-            const offsetX = document.getElementById('media-image-offsetx');
-            const offsetY = document.getElementById('media-image-offsety');
+            const imageFile = this._validateFileInput('media-image-file', 'Please select an image file');
+            if (!imageFile) return;
 
-            if (!imageFile.files[0]) {
-                alert('Please select an image file');
-                return;
-            }
-
-            const options = {
-                scale: parseFloat(scale.value) || 1.0,
-                offsetX: parseFloat(offsetX.value) || 0,
-                offsetY: parseFloat(offsetY.value) || 0
-            };
+            const options = this._gatherMediaOptions('media-image');
 
             this.vrmTalkSystem.mediaDisplaySystem.addImageDisplay(imageFile.files[0], options)
                 .then(() => {
-                    imageFile.value = '';
+                    this._clearFileInput(imageFile);
                     this.updateMediaDisplayList();
                 })
                 .catch(error => {
@@ -211,29 +186,14 @@ export class UIManager {
         });
 
         addVideoBtn.addEventListener('click', () => {
-            const videoFile = document.getElementById('media-video-file');
-            const scale = document.getElementById('media-video-scale');
-            const offsetX = document.getElementById('media-video-offsetx');
-            const offsetY = document.getElementById('media-video-offsety');
-            const autoplay = document.getElementById('media-video-autoplay');
-            const loop = document.getElementById('media-video-loop');
+            const videoFile = this._validateFileInput('media-video-file', 'Please select a video file');
+            if (!videoFile) return;
 
-            if (!videoFile.files[0]) {
-                alert('Please select a video file');
-                return;
-            }
-
-            const options = {
-                scale: parseFloat(scale.value) || 1.0,
-                offsetX: parseFloat(offsetX.value) || 0,
-                offsetY: parseFloat(offsetY.value) || 0,
-                autoplay: autoplay.checked,
-                loop: loop.checked
-            };
+            const options = this._gatherMediaOptions('media-video');
 
             this.vrmTalkSystem.mediaDisplaySystem.addVideoDisplay(videoFile.files[0], options)
                 .then(() => {
-                    videoFile.value = '';
+                    this._clearFileInput(videoFile);
                     this.updateMediaDisplayList();
                     this.updateVideoControls();
                 })
@@ -242,17 +202,12 @@ export class UIManager {
                 });
         });
 
-        playVideoBtn.addEventListener('click', () => {
-            this.vrmTalkSystem.mediaDisplaySystem.playVideo();
-        });
-
-        pauseVideoBtn.addEventListener('click', () => {
-            this.vrmTalkSystem.mediaDisplaySystem.pauseVideo();
-        });
-
-        stopVideoBtn.addEventListener('click', () => {
-            this.vrmTalkSystem.mediaDisplaySystem.stopVideo();
-        });
+        // Setup video control buttons
+        this._addEventListeners([
+            { id: 'play-video-display', event: 'click', handler: () => this.vrmTalkSystem.mediaDisplaySystem.playVideo() },
+            { id: 'pause-video-display', event: 'click', handler: () => this.vrmTalkSystem.mediaDisplaySystem.pauseVideo() },
+            { id: 'stop-video-display', event: 'click', handler: () => this.vrmTalkSystem.mediaDisplaySystem.stopVideo() }
+        ]);
 
         clearAllBtn.addEventListener('click', () => {
             if (confirm('Clear all displays?')) {
@@ -295,31 +250,21 @@ export class UIManager {
     }
 
     updateVideoControls() {
-        const playBtn = document.getElementById('play-video-display');
-        const pauseBtn = document.getElementById('pause-video-display');
-        const stopBtn = document.getElementById('stop-video-display');
-
         const hasVideo = this.vrmTalkSystem.mediaDisplaySystem.videoDisplay !== null;
-        playBtn.disabled = !hasVideo;
-        pauseBtn.disabled = !hasVideo;
-        stopBtn.disabled = !hasVideo;
+        this._updateButtonStates(
+            ['play-video-display', 'pause-video-display', 'stop-video-display'],
+            !hasVideo
+        );
     }
 
     enableMediaDisplayControls() {
         // Enable 3D media display buttons
-        const buttons = [
+        this._updateButtonStates([
             'add-text-display',
             'add-image-display', 
             'add-video-display',
             'clear-all-displays'
-        ];
-        
-        buttons.forEach(id => {
-            const button = document.getElementById(id);
-            if (button) {
-                button.disabled = false;
-            }
-        });
+        ], false);
 
         // Video controls are managed by updateVideoControls()
         this.updateVideoControls();
@@ -351,19 +296,108 @@ export class UIManager {
     }
 
     updateFacialAnimationButtons() {
-        const setExpressionBtn = document.getElementById('set-expression');
-        const setPhonemeBtn = document.getElementById('set-phoneme');
-        
-        // Enable buttons if either VRM is loaded
         const hasVRM = this.vrmTalkSystem.vrmA || this.vrmTalkSystem.vrmB;
+        this._updateButtonStates(['set-expression', 'set-phoneme'], !hasVRM);
         
-        if (setExpressionBtn) {
-            setExpressionBtn.disabled = !hasVRM;
-        }
-        if (setPhonemeBtn) {
-            setPhonemeBtn.disabled = !hasVRM;
+        console.log(`Facial animation buttons updated: hasVRM=${hasVRM}`);
+    }
+
+    // Helper methods for consolidating duplicate logic
+    _getSelectedCharacter() {
+        const characterSelect = document.getElementById('character-select');
+        return characterSelect.value === 'A' ? 'character_a' : 'character_b';
+    }
+
+    _getVRMByCharacter(character) {
+        return character === 'character_a' ? this.vrmTalkSystem.vrmA : this.vrmTalkSystem.vrmB;
+    }
+
+    _getLipSyncByCharacter(character) {
+        return character === 'character_a' ? this.vrmTalkSystem.lipSyncA : this.vrmTalkSystem.lipSyncB;
+    }
+
+    _gatherMediaOptions(formPrefix) {
+        const options = {};
+        
+        // Common options for all media types
+        const offsetX = document.getElementById(`${formPrefix}-offsetx`);
+        const offsetY = document.getElementById(`${formPrefix}-offsety`);
+        
+        if (offsetX) options.offsetX = parseFloat(offsetX.value) || 0;
+        if (offsetY) options.offsetY = parseFloat(offsetY.value) || 0;
+        
+        // Media-specific options
+        if (formPrefix === 'media-image' || formPrefix === 'media-video') {
+            const scale = document.getElementById(`${formPrefix}-scale`);
+            if (scale) options.scale = parseFloat(scale.value) || 1.0;
         }
         
-        console.log(`Facial animation buttons updated: hasVRM=${hasVRM}, set-expression disabled=${!hasVRM}, set-phoneme disabled=${!hasVRM}`);
+        if (formPrefix === 'media-video') {
+            const autoplay = document.getElementById(`${formPrefix}-autoplay`);
+            const loop = document.getElementById(`${formPrefix}-loop`);
+            if (autoplay) options.autoplay = autoplay.checked;
+            if (loop) options.loop = loop.checked;
+        }
+        
+        if (formPrefix === 'media-text') {
+            const fontType = document.getElementById(`${formPrefix}-fonttype`);
+            if (fontType) options.fontType = fontType.value;
+        }
+        
+        return options;
+    }
+
+    _validateFileInput(fileInputId, errorMessage) {
+        const fileInput = document.getElementById(fileInputId);
+        if (!fileInput.files[0]) {
+            alert(errorMessage);
+            return null;
+        }
+        return fileInput;
+    }
+
+    _clearFileInput(fileInput) {
+        if (fileInput) {
+            fileInput.value = '';
+        }
+    }
+
+    _updateButtonStates(buttonIds, disabled) {
+        buttonIds.forEach(id => {
+            const button = document.getElementById(id);
+            if (button) {
+                button.disabled = disabled;
+            }
+        });
+    }
+
+    _setupSliderControl(sliderId, valueId, callback = null) {
+        const slider = document.getElementById(sliderId);
+        const valueDisplay = document.getElementById(valueId);
+        
+        if (slider && valueDisplay) {
+            slider.addEventListener('input', (e) => {
+                valueDisplay.textContent = e.target.value;
+                if (callback) callback(e.target.value);
+            });
+        }
+    }
+
+    _addEventListeners(elementConfigs) {
+        elementConfigs.forEach(config => {
+            const element = document.getElementById(config.id);
+            if (element) {
+                element.addEventListener(config.event, config.handler);
+            }
+        });
+    }
+
+    _getSpringBoneSettings() {
+        return {
+            dampingRatio: parseFloat(document.getElementById('damping-slider').value),
+            stiffness: parseFloat(document.getElementById('stiffness-slider').value),
+            gravityPower: parseFloat(document.getElementById('gravity-slider').value),
+            enabled: true
+        };
     }
 }

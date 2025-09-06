@@ -147,8 +147,7 @@ export class AnimationManager {
 
     updateAnimationList(animationSelect) {
         if (!animationSelect) {
-            const select = document.getElementById('animation-select');
-            if (select) animationSelect = select;
+            animationSelect = document.getElementById('animation-select');
         }
         
         if (!animationSelect) {
@@ -156,21 +155,17 @@ export class AnimationManager {
             return;
         }
 
-        // Clear existing options except the first one
         animationSelect.innerHTML = '<option value="">Select Animation</option>';
 
-        // Add loaded animations to the dropdown
-        for (const [name, animation] of this.loadedAnimations) {
+        for (const [name] of this.loadedAnimations) {
             const option = document.createElement('option');
             option.value = name;
             option.textContent = name;
             animationSelect.appendChild(option);
         }
 
-        // Enable/disable select based on available animations
         animationSelect.disabled = this.loadedAnimations.size === 0;
-        
-        console.log(`Animation list updated: ${this.loadedAnimations.size} animations, select disabled: ${animationSelect.disabled}`);
+        console.log(`Animation list updated: ${this.loadedAnimations.size} animations`);
     }
 
     setLastLoadedCharacter(character) {
@@ -180,31 +175,25 @@ export class AnimationManager {
         }
     }
 
-    setLastLoadedAnimation() {
-        const animationSelect = document.getElementById('animation-select');
-        if (animationSelect && this.loadedAnimations.size > 0) {
-            // Get the last added animation
-            const lastAnimation = Array.from(this.loadedAnimations.keys()).pop();
-            animationSelect.value = lastAnimation;
-        }
-    }
-
     updateAnimationButtons() {
-        const playBtn = document.getElementById('play-animation');
-        const stopBtn = document.getElementById('stop-animation');
-        const animationSelect = document.getElementById('animation-select');
+        const elements = {
+            playBtn: document.getElementById('play-animation'),
+            stopBtn: document.getElementById('stop-animation'),
+            animationSelect: document.getElementById('animation-select')
+        };
         
-        // Update animation select state
-        if (animationSelect) {
-            animationSelect.disabled = this.loadedAnimations.size === 0;
+        const hasAnimations = this.loadedAnimations.size > 0;
+        
+        if (elements.animationSelect) {
+            elements.animationSelect.disabled = !hasAnimations;
         }
         
-        if (playBtn && animationSelect) {
-            playBtn.disabled = !animationSelect.value || this.loadedAnimations.size === 0;
+        if (elements.playBtn && elements.animationSelect) {
+            elements.playBtn.disabled = !elements.animationSelect.value || !hasAnimations;
         }
-        if (stopBtn) {
-            // Stop button should always be enabled if animations exist
-            stopBtn.disabled = this.loadedAnimations.size === 0;
+        
+        if (elements.stopBtn) {
+            elements.stopBtn.disabled = !hasAnimations;
         }
         
         console.log(`Animation buttons updated: ${this.loadedAnimations.size} animations loaded`);
@@ -296,10 +285,21 @@ export class AnimationManager {
         }
     }
 
+    // Extract animation filename from path (helper method)
+    extractAnimationFilename(animationPath) {
+        if (animationPath.includes('/') || animationPath.includes('.')) {
+            // Traditional path format - extract filename without extension
+            return animationPath.split('/').pop().replace(/\.[^/.]+$/, "");
+        } else {
+            // Direct filename prefix format
+            return animationPath;
+        }
+    }
+
     // Play initial motion for a specific character
     playInitialMotionForCharacter(character, vrm, currentScenario) {
         if (!currentScenario || !currentScenario.characters || !this.VRMAnimationPlayer) {
-            return;
+            return null;
         }
 
         const characterKey = character === 'A' ? 'character_a' : 'character_b';
@@ -307,22 +307,11 @@ export class AnimationManager {
         
         if (characterData?.vrma_path) {
             try {
-                // Get filename from vrma_path
-                let animationFilename;
-                if (characterData.vrma_path.includes('/') || characterData.vrma_path.includes('.')) {
-                    // Traditional path format - extract filename without extension
-                    animationFilename = characterData.vrma_path.split('/').pop().replace(/\.[^/.]+$/, "");
-                } else {
-                    // Direct filename prefix format
-                    animationFilename = characterData.vrma_path;
-                }
-                
+                const animationFilename = this.extractAnimationFilename(characterData.vrma_path);
                 const animationData = this.loadedAnimations.get(animationFilename);
                 
                 if (animationData) {
                     console.log(`Playing initial motion for character ${character}: ${animationFilename}`);
-                    
-                    // Create player if needed and return it
                     const player = new this.VRMAnimationPlayer(vrm, this.createVRMAnimationClip, this.VRMLookAtQuaternionProxy);
                     this.playVRMAAnimation(player, animationData.data, false);
                     return player;
@@ -336,98 +325,57 @@ export class AnimationManager {
         return null;
     }
 
+    // Helper method to initialize character animation
+    initializeCharacterAnimation(character, vrm, currentScenario, existingPlayer) {
+        const characterKey = character === 'A' ? 'character_a' : 'character_b';
+        const characterData = currentScenario.characters[characterKey];
+        
+        if (!characterData?.vrma_path || !vrm || !this.VRMAnimationPlayer) {
+            if (!characterData?.vrma_path) console.warn(`No vrma_path for character ${character}`);
+            if (!vrm) console.warn(`No VRM for character ${character}`);
+            if (!this.VRMAnimationPlayer) console.warn('VRMAnimationPlayer not available');
+            return existingPlayer;
+        }
+
+        try {
+            // Ensure player is initialized
+            let player = existingPlayer;
+            if (!player) {
+                player = new this.VRMAnimationPlayer(vrm, this.createVRMAnimationClip, this.VRMLookAtQuaternionProxy);
+                console.log(`VRM Animation Player ${character} initialized`);
+            }
+            
+            const animationFilename = this.extractAnimationFilename(characterData.vrma_path);
+            const animationData = this.loadedAnimations.get(animationFilename);
+            
+            if (animationData) {
+                console.log(`Playing initial motion for character ${character}: ${animationFilename}`);
+                this.playVRMAAnimation(player, animationData.data, false);
+            } else {
+                console.log(`Initial animation not loaded for character ${character}: ${animationFilename} - will use default pose`);
+            }
+            
+            return player;
+        } catch (error) {
+            console.error(`Error initializing animation for character ${character}:`, error);
+            return existingPlayer;
+        }
+    }
+
     // Play initial motions for both characters
     playInitialMotions(currentScenario, vrmA, vrmB, vrmaPlayerA, vrmaPlayerB) {
-        const results = { vrmaPlayerA: vrmaPlayerA, vrmaPlayerB: vrmaPlayerB };
-
-        console.log('playInitialMotions called with scenario:', {
+        console.log('playInitialMotions called', {
             hasScenario: !!currentScenario,
             hasCharacterA: !!currentScenario?.characters?.character_a,
             hasCharacterB: !!currentScenario?.characters?.character_b,
-            vrmA: !!vrmA,
-            vrmB: !!vrmB,
-            vrmaPlayerA: !!vrmaPlayerA,
-            vrmaPlayerB: !!vrmaPlayerB,
-            VRMAnimationPlayer: !!this.VRMAnimationPlayer
+            vrmA: !!vrmA, vrmB: !!vrmB,
+            vrmaPlayerA: !!vrmaPlayerA, vrmaPlayerB: !!vrmaPlayerB
         });
 
-        // Play initial motion for character A
-        if (currentScenario.characters.character_a?.vrma_path && vrmA && this.VRMAnimationPlayer) {
-            try {
-                // Ensure player is initialized
-                if (!results.vrmaPlayerA) {
-                    results.vrmaPlayerA = new this.VRMAnimationPlayer(vrmA, this.createVRMAnimationClip, this.VRMLookAtQuaternionProxy);
-                    console.log('VRM Animation Player A initialized in playInitialMotions');
-                }
-                
-                const vrmaPath = currentScenario.characters.character_a.vrma_path;
-                // If vrma_path doesn't contain '/' or '.', treat it as filename prefix
-                let animationFilename;
-                if (vrmaPath.includes('/') || vrmaPath.includes('.')) {
-                    // Traditional path format - extract filename without extension
-                    animationFilename = vrmaPath.split('/').pop().replace(/\.[^/.]+$/, "");
-                } else {
-                    // Direct filename prefix format
-                    animationFilename = vrmaPath;
-                }
-                const animationData = this.loadedAnimations.get(animationFilename);
-                
-                if (animationData) {
-                    console.log(`Playing initial motion for character A: ${animationFilename}`);
-                    this.playVRMAAnimation(results.vrmaPlayerA, animationData.data, false); // No looping
-                } else {
-                    console.log(`Initial animation not loaded for character A: ${animationFilename} - will use default pose`);
-                }
-            } catch (error) {
-                console.error(`Error playing initial motion for character A:`, error);
-            }
-        } else {
-            console.warn('Cannot play initial motion for character A - missing dependencies:', {
-                vrmaPath: !!currentScenario.characters.character_a?.vrma_path,
-                vrmA: !!vrmA,
-                VRMAnimationPlayer: !!this.VRMAnimationPlayer
-            });
-        }
-
-        // Play initial motion for character B
-        if (currentScenario.characters.character_b?.vrma_path && vrmB && this.VRMAnimationPlayer) {
-            try {
-                // Ensure player is initialized
-                if (!results.vrmaPlayerB) {
-                    results.vrmaPlayerB = new this.VRMAnimationPlayer(vrmB, this.createVRMAnimationClip, this.VRMLookAtQuaternionProxy);
-                    console.log('VRM Animation Player B initialized in playInitialMotions');
-                }
-                
-                const vrmaPath = currentScenario.characters.character_b.vrma_path;
-                // If vrma_path doesn't contain '/' or '.', treat it as filename prefix
-                let animationFilename;
-                if (vrmaPath.includes('/') || vrmaPath.includes('.')) {
-                    // Traditional path format - extract filename without extension
-                    animationFilename = vrmaPath.split('/').pop().replace(/\.[^/.]+$/, "");
-                } else {
-                    // Direct filename prefix format
-                    animationFilename = vrmaPath;
-                }
-                const animationData = this.loadedAnimations.get(animationFilename);
-                
-                if (animationData) {
-                    console.log(`Playing initial motion for character B: ${animationFilename}`);
-                    this.playVRMAAnimation(results.vrmaPlayerB, animationData.data, false); // No looping
-                } else {
-                    console.log(`Initial animation not loaded for character B: ${animationFilename} - will use default pose`);
-                }
-            } catch (error) {
-                console.error(`Error playing initial motion for character B:`, error);
-            }
-        } else {
-            console.warn('Cannot play initial motion for character B - missing dependencies:', {
-                vrmaPath: !!currentScenario.characters.character_b?.vrma_path,
-                vrmB: !!vrmB,
-                VRMAnimationPlayer: !!this.VRMAnimationPlayer
-            });
-        }
-
-        return results;
+        return {
+            vrmaPlayerA: this.initializeCharacterAnimation('A', vrmA, currentScenario, vrmaPlayerA),
+            vrmaPlayerB: this.initializeCharacterAnimation('B', vrmB, currentScenario, vrmaPlayerB)
+        };
     }
 
     // Play scene animation
@@ -436,21 +384,12 @@ export class AnimationManager {
         
         if (player && scene.animation) {
             try {
-                // Get filename from animation path
-                let animationFilename;
-                if (scene.animation.includes('/') || scene.animation.includes('.')) {
-                    // Traditional path format - extract filename without extension
-                    animationFilename = scene.animation.split('/').pop().replace(/\.[^/.]+$/, "");
-                } else {
-                    // Direct filename prefix format  
-                    animationFilename = scene.animation;
-                }
-                
+                const animationFilename = this.extractAnimationFilename(scene.animation);
                 const animationData = this.loadedAnimations.get(animationFilename);
                 
                 if (animationData) {
                     console.log(`Playing scene animation: ${animationFilename} for speaker: ${scene.speaker}`);
-                    this.playVRMAAnimation(player, animationData.data, false); // No looping for scene animations
+                    this.playVRMAAnimation(player, animationData.data, false);
                 } else {
                     console.warn(`Scene animation not found: ${animationFilename}`);
                 }
@@ -464,40 +403,26 @@ export class AnimationManager {
     collectAnimationPaths(currentScenario) {
         const animationPaths = new Set();
         
-        // Add initial animations
+        const addAnimationPath = (path) => {
+            if (path) {
+                // Add .vrma extension if not present
+                const fullPath = path.includes('.') ? path : `${path}.vrma`;
+                animationPaths.add(fullPath);
+            }
+        };
+        
+        // Add character initial animations
         if (currentScenario.characters) {
             for (const charData of Object.values(currentScenario.characters)) {
-                if (charData.initial_animation) {
-                    let animPath = charData.initial_animation;
-                    // If doesn't contain '/' or '.', add .vrma extension
-                    if (!animPath.includes('/') && !animPath.includes('.')) {
-                        animPath = animPath + '.vrma';
-                    }
-                    animationPaths.add(animPath);
-                }
-                // Also check vrma_path for character initial motion
-                if (charData.vrma_path) {
-                    let animPath = charData.vrma_path;
-                    // If doesn't contain '/' or '.', add .vrma extension
-                    if (!animPath.includes('/') && !animPath.includes('.')) {
-                        animPath = animPath + '.vrma';
-                    }
-                    animationPaths.add(animPath);
-                }
+                addAnimationPath(charData.initial_animation);
+                addAnimationPath(charData.vrma_path);
             }
         }
         
         // Add scene animations
         if (currentScenario.scenes) {
             for (const scene of currentScenario.scenes) {
-                if (scene.animation) {
-                    let animPath = scene.animation;
-                    // If doesn't contain '/' or '.', add .vrma extension
-                    if (!animPath.includes('/') && !animPath.includes('.')) {
-                        animPath = animPath + '.vrma';
-                    }
-                    animationPaths.add(animPath);
-                }
+                addAnimationPath(scene.animation);
             }
         }
         

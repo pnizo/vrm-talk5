@@ -7,6 +7,28 @@ export class AssetLoader {
         this.vrmTalkSystem = vrmTalkSystem;
     }
 
+    // Helper methods for path processing
+    addFileExtension(path, extension) {
+        if (!path.includes('/') && !path.includes('.')) {
+            const fullPath = `${path}${extension}`;
+            console.log(`Converted path from ${path} to ${fullPath}`);
+            return fullPath;
+        }
+        return path;
+    }
+
+    createFullPath(assetPath) {
+        return assetPath.startsWith('./') ? assetPath : `./assets/${assetPath}`;
+    }
+
+    calculatePlaneSize(aspectRatio, maxWidth = 20, maxHeight = 12) {
+        if (aspectRatio > maxWidth / maxHeight) {
+            return { width: maxWidth, height: maxWidth / aspectRatio };
+        } else {
+            return { width: maxHeight * aspectRatio, height: maxHeight };
+        }
+    }
+
     async loadScenarioFile(event) {
         const file = event.target.files[0];
         if (!file) return;
@@ -71,14 +93,9 @@ export class AssetLoader {
             if (this.vrmTalkSystem.currentScenario.characters) {
                 for (const [charId, charData] of Object.entries(this.vrmTalkSystem.currentScenario.characters)) {
                     if (charData.vrm_path) {
-                        let vrmPath = charData.vrm_path;
-                        // If vrm_path doesn't contain '/' or '.', add .vrm extension
-                        if (!vrmPath.includes('/') && !vrmPath.includes('.')) {
-                            vrmPath = vrmPath + '.vrm';
-                            console.log(`Converted VRM path from ${charData.vrm_path} to ${vrmPath}`);
-                        }
-                        console.log(`Loading VRM for ${charId}:`, vrmPath);
+                        const vrmPath = this.addFileExtension(charData.vrm_path, '.vrm');
                         const character = charId === 'character_a' ? 'A' : 'B';
+                        console.log(`Loading VRM for ${charId}:`, vrmPath);
                         await this.loadAssetFile(vrmPath, 'vrm', character);
                     }
                 }
@@ -88,16 +105,10 @@ export class AssetLoader {
             const animationPaths = this.vrmTalkSystem.animationManager.collectAnimationPaths(this.vrmTalkSystem.currentScenario);
             
             // Load all animations
-            for (let animPath of animationPaths) {
-                console.log('Loading animation:', animPath);
-                
-                // If animPath doesn't contain '/' or '.', treat it as filename prefix and add .vrma extension
-                if (!animPath.includes('/') && !animPath.includes('.')) {
-                    animPath = animPath + '.vrma';
-                    console.log('Converted animation path to:', animPath);
-                }
-                
-                await this.loadAssetFile(animPath, 'animation');
+            for (const animPath of animationPaths) {
+                const fullAnimPath = this.addFileExtension(animPath, '.vrma');
+                console.log('Loading animation:', fullAnimPath);
+                await this.loadAssetFile(fullAnimPath, 'animation');
             }
             
             // Apply scenario settings (camera and character positioning)
@@ -116,70 +127,57 @@ export class AssetLoader {
 
     async loadAssetFile(assetPath, assetType, character = null) {
         try {
-            // Convert relative path to full path with assets folder
-            const fullPath = assetPath.startsWith('./') ? assetPath : `./assets/${assetPath}`;
-            const response = await fetch(fullPath);
-            if (!response.ok) {
-                throw new Error(`Failed to load ${fullPath}: ${response.statusText}`);
-            }
+            const fullPath = this.createFullPath(assetPath);
+            const blob = await this.fetchAsBlob(fullPath);
+            const mockEvent = this.createMockFileEvent(assetPath, blob);
             
-            const blob = await response.blob();
-            
-            // Create a File object to simulate file input
-            const fileName = assetPath.split('/').pop();
-            const file = new File([blob], fileName, { type: blob.type });
-            
-            // Create a mock event object
-            const mockEvent = {
-                target: {
-                    files: [file]
-                }
+            const handlers = {
+                'background': () => this.vrmTalkSystem.handleBackgroundUpload(mockEvent),
+                'vrm': () => this.vrmTalkSystem.handleVRMUpload(mockEvent, character),
+                'animation': () => this.vrmTalkSystem.handleVRMAUpload(mockEvent)
             };
             
-            // Route to appropriate handler based on asset type
-            switch (assetType) {
-                case 'background':
-                    await this.vrmTalkSystem.handleBackgroundUpload(mockEvent);
-                    break;
-                case 'vrm':
-                    await this.vrmTalkSystem.handleVRMUpload(mockEvent, character);
-                    break;
-                case 'animation':
-                    await this.vrmTalkSystem.handleVRMAUpload(mockEvent);
-                    break;
-                default:
-                    console.warn(`Unknown asset type: ${assetType}`);
+            const handler = handlers[assetType];
+            if (handler) {
+                await handler();
+            } else {
+                console.warn(`Unknown asset type: ${assetType}`);
             }
             
         } catch (error) {
-            console.error(`Error loading asset ${assetPath} (full path: ./assets/${assetPath}):`, error);
+            const fullPath = this.createFullPath(assetPath);
+            console.error(`Error loading asset ${assetPath} (full path: ${fullPath}):`, error);
             throw error;
         }
     }
 
+    async fetchAsBlob(fullPath) {
+        const response = await fetch(fullPath);
+        if (!response.ok) {
+            throw new Error(`Failed to load ${fullPath}: ${response.statusText}`);
+        }
+        return response.blob();
+    }
+
+    createMockFileEvent(assetPath, blob) {
+        const fileName = assetPath.split('/').pop();
+        const file = new File([blob], fileName, { type: blob.type });
+        return { target: { files: [file] } };
+    }
+
     async loadMediaFile(mediaPath) {
         try {
-            console.log(`Loading media file using same method as VRM/VRMA: ${mediaPath}`);
+            console.log(`Loading media file: ${mediaPath}`);
             
             // Handle data URLs (base64 encoded data)
             if (mediaPath.startsWith('data:')) {
                 console.log('Loading data URL as media file');
-                
-                // Convert data URL to blob
-                const response = await fetch(mediaPath);
-                const blob = await response.blob();
-                
-                return blob;
+                return this.fetchAsBlob(mediaPath);
             }
             
-            // Use the same logic as loadAssetFile for VRM/VRMA files
-            const fullPath = mediaPath.startsWith('./') ? mediaPath : `./assets/${mediaPath}`;
-            const response = await fetch(fullPath);
-            if (!response.ok) {
-                throw new Error(`Failed to load ${fullPath}: ${response.statusText}`);
-            }
-            
-            const blob = await response.blob();
+            // Use the same logic as loadAssetFile
+            const fullPath = this.createFullPath(mediaPath);
+            const blob = await this.fetchAsBlob(fullPath);
             console.log(`Successfully loaded media file: ${fullPath}`, blob);
             return blob;
             
@@ -200,52 +198,68 @@ export class AssetLoader {
             const gltf = await this.vrmTalkSystem.vrmLoader.loadVRM(URL.createObjectURL(file));
             const vrm = gltf.userData.vrm;
 
-            // Store the VRM
-            if (character === 'A') {
-                this.vrmTalkSystem.vrmA = vrm;
-            } else if (character === 'B') {
-                this.vrmTalkSystem.vrmB = vrm;
-            }
-
-            // Get character data from current scenario for positioning
-            let scenarioCharacterData = null;
-            if (this.vrmTalkSystem.currentScenario?.characters) {
-                const characterKey = character === 'A' ? 'character_a' : 'character_b';
-                scenarioCharacterData = this.vrmTalkSystem.currentScenario.characters[characterKey];
-            }
-
-            // Setup VRM using VRMLoader
-            this.vrmTalkSystem.vrmLoader.setupVRMCharacter(vrm, character, scenarioCharacterData);
-
-            // Set up animation player
-            if (character === 'A') {
-                this.vrmTalkSystem.vrmaPlayerA = this.vrmTalkSystem.animationManager.createVRMAnimationPlayer(vrm);
-                this.vrmTalkSystem.animationManager.setLastLoadedCharacter('A');
-            } else if (character === 'B') {
-                this.vrmTalkSystem.vrmaPlayerB = this.vrmTalkSystem.animationManager.createVRMAnimationPlayer(vrm);
-                this.vrmTalkSystem.animationManager.setLastLoadedCharacter('B');
-            }
-
-            this.vrmTalkSystem.animationManager.updateAnimationButtons();
-            this.vrmTalkSystem.animationManager.updateAnimationList();
+            // Store and setup VRM
+            this.setupVRMCharacter(vrm, character);
             
-            // Update telop system with VRM objects
-            if (this.vrmTalkSystem.telopSystem && this.vrmTalkSystem.vrmA && this.vrmTalkSystem.vrmB) {
-                this.vrmTalkSystem.telopSystem.setVRMObjects(this.vrmTalkSystem.vrmA, this.vrmTalkSystem.vrmB);
-                console.log('Telop system updated with VRM objects');
-            }
+            // Update systems after VRM loading
+            this.updateSystemsAfterVRMLoad();
             
             this.vrmTalkSystem.updateStatus('VRM loaded successfully', 'ready');
             console.log(`VRM character ${character} loaded successfully`);
-            
-            // Update UI controls now that VRM is loaded
-            if (this.vrmTalkSystem.uiManager) {
-                this.vrmTalkSystem.uiManager.updateFacialAnimationButtons();
-            }
 
         } catch (error) {
             console.error(`Error loading VRM for character ${character}:`, error);
             this.vrmTalkSystem.updateStatus(`Error loading VRM: ${error.message}`, 'error');
+        }
+    }
+
+    setupVRMCharacter(vrm, character) {
+        // Store the VRM
+        if (character === 'A') {
+            this.vrmTalkSystem.vrmA = vrm;
+        } else if (character === 'B') {
+            this.vrmTalkSystem.vrmB = vrm;
+        }
+
+        // Get character data from scenario for positioning
+        const scenarioCharacterData = this.getScenarioCharacterData(character);
+
+        // Setup VRM using VRMLoader
+        this.vrmTalkSystem.vrmLoader.setupVRMCharacter(vrm, character, scenarioCharacterData);
+
+        // Set up animation player
+        const animationPlayer = this.vrmTalkSystem.animationManager.createVRMAnimationPlayer(vrm);
+        if (character === 'A') {
+            this.vrmTalkSystem.vrmaPlayerA = animationPlayer;
+        } else if (character === 'B') {
+            this.vrmTalkSystem.vrmaPlayerB = animationPlayer;
+        }
+        
+        this.vrmTalkSystem.animationManager.setLastLoadedCharacter(character);
+    }
+
+    getScenarioCharacterData(character) {
+        if (!this.vrmTalkSystem.currentScenario?.characters) return null;
+        
+        const characterKey = character === 'A' ? 'character_a' : 'character_b';
+        return this.vrmTalkSystem.currentScenario.characters[characterKey];
+    }
+
+    updateSystemsAfterVRMLoad() {
+        const animationManager = this.vrmTalkSystem.animationManager;
+        animationManager.updateAnimationButtons();
+        animationManager.updateAnimationList();
+        
+        // Update telop system if both VRMs are loaded
+        const { telopSystem, vrmA, vrmB } = this.vrmTalkSystem;
+        if (telopSystem && vrmA && vrmB) {
+            telopSystem.setVRMObjects(vrmA, vrmB);
+            console.log('Telop system updated with VRM objects');
+        }
+        
+        // Update UI controls
+        if (this.vrmTalkSystem.uiManager) {
+            this.vrmTalkSystem.uiManager.updateFacialAnimationButtons();
         }
     }
 
@@ -263,45 +277,21 @@ export class AssetLoader {
                 this.vrmTalkSystem.scene.remove(this.vrmTalkSystem.backgroundPlane);
             }
 
-            // Load texture with proper callback handling
             const texture = new THREE.TextureLoader().load(
                 url,
-                // onLoad callback
                 (texture) => {
                     console.log('Background texture loaded successfully');
-                    
                     texture.colorSpace = THREE.SRGBColorSpace;
                     
-                    // Get image dimensions from the texture
-                    const imageWidth = texture.image.width;
-                    const imageHeight = texture.image.height;
+                    const { width: imageWidth, height: imageHeight } = texture.image;
                     const aspectRatio = imageWidth / imageHeight;
-                    
                     console.log(`Image dimensions: ${imageWidth}x${imageHeight}, aspect ratio: ${aspectRatio}`);
                     
-                    // Calculate plane size to fit screen while maintaining aspect ratio
-                    const maxWidth = 20;  // Maximum width
-                    const maxHeight = 12; // Maximum height
-                    
-                    let planeWidth, planeHeight;
-                    if (aspectRatio > maxWidth / maxHeight) {
-                        // Image is wider relative to max dimensions
-                        planeWidth = maxWidth;
-                        planeHeight = maxWidth / aspectRatio;
-                    } else {
-                        // Image is taller relative to max dimensions
-                        planeHeight = maxHeight;
-                        planeWidth = maxHeight * aspectRatio;
-                    }
-                    
+                    const { width: planeWidth, height: planeHeight } = this.calculatePlaneSize(aspectRatio);
                     console.log(`Plane size: ${planeWidth}x${planeHeight}`);
                     
-                    // Create background plane with proper aspect ratio
                     const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
-                    const material = new THREE.MeshBasicMaterial({
-                        map: texture,
-                        transparent: false
-                    });
+                    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: false });
                     
                     this.vrmTalkSystem.backgroundPlane = new THREE.Mesh(geometry, material);
                     this.vrmTalkSystem.backgroundPlane.position.z = -9;
@@ -309,13 +299,9 @@ export class AssetLoader {
                     
                     this.vrmTalkSystem.updateStatus('Background loaded with correct aspect ratio', 'ready');
                     console.log('Background image loaded:', file.name);
-                    
-                    // Clean up blob URL after successful loading
                     URL.revokeObjectURL(url);
                 },
-                // onProgress callback
                 undefined,
-                // onError callback
                 (error) => {
                     console.error('Error loading background texture:', error);
                     this.vrmTalkSystem.updateStatus('Error loading background texture', 'error');
