@@ -152,14 +152,10 @@ export class SceneExecutor {
             this.vrmTalkSystem.setCharacterExpression(scene.speaker, scene.expression);
         }
         
-        // Display telop if text is provided
+        // Display telop if text is provided (will be hidden when voice completes)
         if (scene.text && this.vrmTalkSystem.telopSystem) {
-            let telopDuration = 3000; // Default duration
-            if (scene.text.length > 0) {
-                telopDuration = Math.max(2000, scene.text.length * 150); // 150ms per character
-            }
-            console.log(`[SCENE] Showing telop for speaker: ${scene.speaker}, text: "${scene.text}", duration: ${telopDuration}`);
-            this.vrmTalkSystem.telopSystem.showTelopForCharacter(scene.speaker, scene.text, telopDuration);
+            console.log(`[SCENE] Showing telop for speaker: ${scene.speaker}, text: "${scene.text}"`);
+            this.vrmTalkSystem.telopSystem.showTelopForCharacter(scene.speaker, scene.text, 0); // No auto-hide timeout
         }
         
         // Play voice if text is provided
@@ -180,6 +176,16 @@ export class SceneExecutor {
                 await Promise.all(animationPromises);
             }
             
+            // For talk_nowait, hide telop when voice completes (but don't wait for voice)
+            if (scene.text && this.vrmTalkSystem.telopSystem && voicePromises.length > 0) {
+                voicePromises[0].then(() => {
+                    this.vrmTalkSystem.telopSystem.hideTelopForCharacter(scene.speaker);
+                }).catch(() => {
+                    // Voice failed, still hide telop
+                    this.vrmTalkSystem.telopSystem.hideTelopForCharacter(scene.speaker);
+                });
+            }
+            
             // Only wait for scene.pause_after if specified (not for voice completion)
             if (scene.pause_after > 0) {
                 await this.wait(scene.pause_after);
@@ -190,6 +196,11 @@ export class SceneExecutor {
             const allPromises = [...voicePromises, ...animationPromises];
             if (allPromises.length > 0) {
                 await Promise.all(allPromises);
+            }
+            
+            // Hide telop when voice playback completes (before pause_after)
+            if (scene.text && this.vrmTalkSystem.telopSystem) {
+                this.vrmTalkSystem.telopSystem.hideTelopForCharacter(scene.speaker);
             }
             
             // Wait for additional pause time after voice+animation complete

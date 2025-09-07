@@ -16,7 +16,7 @@ export class TelopSystem {
         
         // Multiple telops management
         this.activeTelops = new Map(); // Map of characterId -> telop data
-        this.fadeSpeed = 0.1; // Faster fade for debugging
+        this.fadeSpeed = 0.2; // Faster fade for debugging
         
         // Video resolution for positioning - will be updated from scenario settings
         this.videoWidth = 1280;
@@ -280,6 +280,9 @@ export class TelopSystem {
         telop.textLines = this.processText(text);
         telop.text = text; // Keep original for logging
         
+        // Record display start time for minimum display duration
+        telop.displayStartTime = Date.now();
+        
         // Show the telop
         this._setTelopVisibility(telop, true);
 
@@ -295,13 +298,34 @@ export class TelopSystem {
         const telop = this.activeTelops.get(characterId);
         if (!telop) return;
         
+        const minDisplayTime = 2000; // 2 seconds minimum display time
+        const elapsedTime = Date.now() - (telop.displayStartTime || 0);
+        
+        if (elapsedTime < minDisplayTime) {
+            // Not enough time has passed, delay the hide
+            const remainingTime = minDisplayTime - elapsedTime;
+            console.log(`Telop for ${characterId} shown for ${elapsedTime}ms, delaying hide by ${remainingTime}ms`);
+            
+            telop.fadeTimeout = setTimeout(() => {
+                this._hideTelopImmediately(characterId);
+            }, remainingTime);
+        } else {
+            // Enough time has passed, hide immediately
+            this._hideTelopImmediately(characterId);
+        }
+    }
+
+    _hideTelopImmediately(characterId) {
+        const telop = this.activeTelops.get(characterId);
+        if (!telop) return;
+        
         // Clear any existing fade timeout and hide telop
         this._clearTelopTimeout(telop);
         this._setTelopVisibility(telop, false);
     }
 
     clearTelop() {
-        // Clear all active telops
+        // Clear all active telops immediately (no minimum display time for scene reset)
         for (const [characterId, telop] of this.activeTelops) {
             this._clearTelopTimeout(telop);
             this._setTelopVisibility(telop, false);

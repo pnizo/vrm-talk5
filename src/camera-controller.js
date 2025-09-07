@@ -68,8 +68,8 @@ export class CameraController {
         // Calculate progress (0 to 1)
         const progress = Math.min(this.cameraTransitionTime / this.cameraTransitionDuration, 1.0);
         
-        // Apply ease-out curve
-        const easedProgress = this.easeOutQuad(progress);
+        // Apply combined easing: ease-in for first 1/4, ease-out for remaining 3/4
+        const easedProgress = this.easeInOut(progress);
         
         // Interpolate camera position
         this.camera.position.lerpVectors(this.cameraStartPosition, this.cameraTargetPosition, easedProgress);
@@ -87,7 +87,28 @@ export class CameraController {
         }
     }
 
-    // Ease-out interpolation function (quadratic)
+    // Combined easing: ease-in for first 1/4, ease-out for remaining 3/4
+    easeInOut(t) {
+        if (t < 0.25) {
+            // First quarter: ease-in (accelerate to max speed)
+            // Scale t to 0-1 range for this phase
+            const localT = t / 0.25;
+            // Quadratic ease-in: starts slow, accelerates
+            const easedLocalT = localT * localT;
+            // Scale back to 0-0.25 range
+            return easedLocalT * 0.25;
+        } else {
+            // Remaining three quarters: ease-out (decelerate to target)
+            // Scale t to 0-1 range for this phase
+            const localT = (t - 0.25) / 0.75;
+            // Quadratic ease-out: fast at start, slows down
+            const easedLocalT = 1 - (1 - localT) * (1 - localT);
+            // Scale to 0.25-1 range and offset by first quarter
+            return 0.25 + easedLocalT * 0.75;
+        }
+    }
+
+    // Legacy ease-out function (kept for backward compatibility)
     easeOutQuad(t) {
         return 1 - (1 - t) * (1 - t);
     }

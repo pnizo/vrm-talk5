@@ -1,0 +1,144 @@
+command,target,scale,offset_x,offset_y,font_type,text,pause_after,animation,expression
+media_add,image,0.8,,,,孔子燕居像.png,,,
+nop,,,,,,,3.0,,
+camera,focus_a,,,,,,,,
+talk,character_a,,,,,よう 少年,,,blinkRight
+camera,focus_b,,,,,,,,
+talk,character_b,,,,,あ！ お姉さん！,,,
+camera,focus_a,,,,,,,,
+talk,character_a,,,,,今日は論語について \n教えてもらおうかしら,,,neutral
+camera,focus_b,,,,,,,,
+talk,character_b,,,,,論語って あの孔子の？  \n2500年前の古典だよね,,,surprised
+camera,focus_a,,,,,,,,
+talk,character_a,,,,,そうよ でも難しそうで  \nわたしにはさっぱりだわ,,,sad
+camera,focus_b,,,,,,,,
+talk,character_b,,,,,大丈夫だよ お姉さん！,,,neutral
+talk,character_b,,,,,論語には 現代でも使える \n人生のヒントが たくさん詰まってるんだ,,,
+camera,focus_a,,,,,,,,
+talk,character_a,,,,,へぇ そうなの？ \n古い本なのに今でも役立つのね,,,surprised
+camera,focus_b,,,,,,,,
+talk,character_b,,,,,そうなんだよ お姉さん！,,,
+talk,character_b,,,,,特に学而第一は 学ぶことの大切さや \n人とのつながりについて書いてあるんだ,,,
+camera,focus_default,,,,,,,,
+talk,character_a,,,,,へえ 興味あるわね,,,neutral
+talk,character_a,,,,,詳しく聞かせてもらえる？,,,neutral
+talk,character_a,,,,,と いうことで,,,neutral
+talk_nowait,character_a,,,,,ゆっくりしていってね,,,
+talk,character_b,,,,,ゆっくりしていってね,5.0,,
+talk,character_a,,,,,さっそくだけど 論語の最初って \nどんな言葉から始まるの？,,,
+talk,character_b,,,,,いい質問だね お姉さん！ \n論語の一番最初は,,,
+sound,,0.2,,,,se_m4a.m4a,,,
+media_add,text_0,,,,back_72_y,学而時習之 不亦説乎,,,
+talk,character_b,,,,,「学びて時にこれを習う \n亦説ばしからずや」だよ,,,
+talk,character_a,,,,,何それ？,,,
+talk,character_b,,,,,漢文だからね \n現代語にすると もっと分かりやすいよ,,,
+talk,character_a,,,,,どういう意味なの？,,,
+talk,character_b,,,,,簡単に言うと,,,
+talk,character_b,,,,,「学んだことを 時々復習するのって 楽しいよね」  \nっていう意味なんだ,,,
+talk,character_a,,,,,え？ 復習が楽しいって？ \nわたしは勉強なんて嫌いよ,,,
+talk,character_b,,,,,そう思うよね,,,
+talk,character_b,,,,,でも孔子が言ってるのは \nただの暗記じゃないんだ,,,
+talk,character_b,,,,,本当に理解できた時の喜びのことだよ,,,
+talk,character_a,,,,,理解できた時の喜び？,,,
+talk,character_b,,,,,そう！,,,
+talk,character_b,,,,,例えば お姉さんが \n好きな料理で 新しいレシピを覚えて,,,
+talk,character_b,,,,,何度か作ってるうちに上達したら 嬉しいでしょ？,,,
+talk,character_a,,,,,あー それは確かに嬉しいわね,,,relaxed
+talk,character_a,,,,,最初は失敗ばかりだったのに \nだんだん美味しくなっていくのよ,,,neutral
+talk,character_b,,,,,それと同じなんだよ！,,,
+talk,character_b,,,,,学んだことを繰り返すうちに \nどんどん深く理解できるようになる,,,
+talk,character_a,,,,,なるほどね でも \n「時に」って どのくらいの頻度なの？,,,
+talk,character_b,,,,,これがポイントなんだ \n毎日じゃなくて「時々」でいいってことだよ,,,
+talk,character_b,,,,,無理して詰め込むんじゃなくて \n適度なタイミングで復習するのが大切,,,
+talk,character_a,,,,,へぇ 孔子って意外と \nゆるい考え方なのね,,,
+talk,character_b,,,,,そうなんだよ！ ,,,happy
+talk,character_b,,,,,孔子は \n「学ぶことは本来楽しいものだ」 \nって考えてたんだ,,,neutral
+talk,character_a,,,,,でも現代の勉強って \nテストのためとか 就職のためとかじゃない？,,,surprised
+talk,character_b,,,,,確かにそういう面もあるけど,,,
+talk,character_b,,,,,孔子が言ってるのは \nもっと根本的な学ぶ喜びなんだよ,,,
+talk,character_a,,,,,根本的な喜びって？,,,neutral
+talk,character_b,,,,,知らなかったことを知る嬉しさ \nできなかったことができるようになる達成感,,,
+talk,character_b,,,,,それが本当の学習の喜びなんだ,,,
+talk,character_a,,,,,そう言われてみると \n新しいことを覚えた時って \nちょっとワクワクするわよね,,,
+talk,character_b,,,,,でしょ？ それに この言葉には \nもう一つ大切なメッセージがあるんだ,,,
+talk,character_a,,,,,どんなメッセージよ？,,,
+talk,character_b,,,,,学習に終わりはないってことだよ,,,
+talk,character_b,,,,,一度覚えたからって終わりじゃなくて \n繰り返し学び続けることが大切なんだ,,,
+talk,character_a,,,,,確かに一度覚えても \n使わないと忘れちゃうものね,,,
+talk,character_b,,,,,そうそう！ だから孔子は \n生涯学習の大切さを \n2500年も前から教えてくれてたんだよ,,,
+talk,character_a,,,,,生涯学習かぁ \n今でも大切って言われてるわよね,,,
+talk,character_b,,,,,まさに！ この最初の一文から \n孔子の教育に対する深い洞察が分かるんだ,5.0,,happy
+media_del,text_0,,,,,,,,
+talk,character_a,,,,,次はどんな教えなの？,,,
+talk,character_b,,,,,論語の中でも特に有名な言葉があるよ,,,neutral
+sound,,0.2,,,,se_m4a.m4a,,,
+media_add,text_0,,,,back_72_y,有朋自遠方来 不亦楽乎,,,
+talk,character_b,,,,,「朋あり遠方より来る 亦楽しからずや」っていうんだ,,,
+talk,character_a,,,,,また難しい言葉ね,,,
+talk,character_b,,,,,「友人が遠くからやって来てくれるのは \nなんて嬉しいことだろう」 \nっていう意味だよ,,,
+talk,character_a,,,,,あー それなら分かるわ \n久しぶりに友達に会えると嬉しいものね,,,
+talk,character_b,,,,,そうでしょ？ \nでもこの言葉には \nもっと深い意味があるんだよ,,,
+talk,character_a,,,,,どんな深い意味なの？,,,
+talk,character_b,,,,,孔子の時代は今みたいに \n電車や車がなかったからね,,,
+talk,character_b,,,,,遠方から来るっていうのは \n本当に大変なことだったんだ,,,
+talk,character_a,,,,,確かに昔は歩くか馬くらいしか \n交通手段がなかったものね,,,
+talk,character_b,,,,,そう！,,,
+talk,character_b,,,,,何日もかけて \n危険な道のりを越えて 会いに来てくれるってことは,,,
+talk,character_b,,,,,その人が本当に大切な友人だってことなんだ,,,
+talk,character_a,,,,,なるほど,,,
+talk,character_a,,,,,簡単には会えない時代だから \n会えた時の喜びも格別だったのね,,,happy
+talk,character_b,,,,,でもね お姉さん この「朋」っていう字にも 特別な意味があるんだよ,,,
+talk,character_a,,,,,朋？ 友達の「友」じゃダメなの？,,,neutral
+talk,character_b,,,,,実は「朋」と「友」は ちょっと違うんだ,,,
+talk,character_b,,,,,「朋」は同じ志を持つ仲間っていう意味なんだよ,,,
+talk,character_a,,,,,同じ志を持つ仲間？,,,
+talk,character_b,,,,,そう 単なる遊び仲間じゃなくて \n同じ目標や理想を共有する人のことなんだ,,,
+talk,character_b,,,,,一緒に学び合える関係だね,,,
+talk,character_a,,,,,あー \nだから論語の文脈では \n学問を一緒にする仲間ってことなのね,,,
+talk,character_b,,,,,その通り！,,,happy
+talk,character_b,,,,,お互いに高め合える関係の人が \n遠くからわざわざ会いに来てくれる,,,neutral
+talk,character_b,,,,,それはもう最高に嬉しいことだよね,,,
+talk,character_a,,,,,確かに \n同じ趣味の友達と 久しぶりに会って話すと \n時間を忘れちゃうわよね,,,
+talk,character_b,,,,,まさに！ そしてこの言葉には \n現代にも通じる大切な教えがあるんだ,,,
+talk,character_a,,,,,どんな教えなの？,,,
+talk,character_b,,,,,真の友情は距離や時間を超えるってことだよ,,,
+talk,character_b,,,,,物理的に離れていても \n心でつながっている関係の \n価値を教えてくれてるんだ,,,
+talk,character_a,,,,,今はSNSで簡単に連絡取れるけど \n本当に大切な人って限られてるものね,,,
+talk,character_b,,,,,そうなんだよ！ \n孔子は「質の高い人間関係」の大切さを \n教えてくれてるんだ,,,
+talk,character_a,,,,,でも現代だと 遠方から来るのは \nそんなに大変じゃないわよね？,,,
+talk,character_b,,,,,確かに交通は便利になったけど \n時間を作って わざわざ会いに来てくれる人の気持ちは \n今も昔も変わらないよね,,,
+talk,character_a,,,,,そうね \n忙しい中で時間を作って 会いに来てくれるのは \n本当にありがたいことだわ,,,
+talk,character_b,,,,,それに現代では \n物理的な距離だけじゃなくて \n心の距離っていうのもあるよね,,,
+talk,character_a,,,,,心の距離？,,,surprised
+talk,character_b,,,,,価値観が違う人や 立場が違う人との関係でも \n真の理解者が現れた時の喜びって \n同じような感動があるんじゃないかな,,,
+talk,character_a,,,,,なるほど,,,happy
+talk,character_a,,,,,分かり合える人に出会えた時の 嬉しさってことね,,,neutral
+talk,character_b,,,,,そう！ だからこの言葉は \n現代でも多くの人に愛され続けてるんだよ,,,happy
+talk,character_b,,,,,真の友情の価値は 時代を超えて普遍的なものなんだ,5.0,,neutral
+media_del,text_0,,,,,,,,
+media_add,text_0,,,,back_72_y,学而時習之 不亦説乎,,,
+camera,focus_a,,,,,,,,
+talk,character_a,,,,,最初の「学びて時にこれを習う \n亦説ばしからずや」では \n学ぶことの本当の喜びについて教わったわね,,みんなの笑顔で彩る世界,neutral
+camera,focus_b,,,,,,,,
+talk,character_b,,,,,そうだね！,,,happy
+talk,character_b,,,,,復習することで 理解が深まる楽しさを \n孔子は大切にしてたんだ,,,neutral
+media_del,text_0,,,,,,,,
+media_add,text_0,,,,back_72_y,有朋自遠方来 不亦楽乎,,,
+camera,focus_a,,,,,,,,
+talk,character_a,,,,,「朋あり遠方より来る 亦楽しからずや」では \n真の友情の価値について 学んだわよ,,,neutral
+camera,focus_b,,,,,,,,
+talk,character_b,,,,,同じ志を持つ仲間との出会いは \n時代を超えて特別なものなんだよね,,,
+camera,focus_a,,,,,,,,
+media_clear,,,,,,,,,
+media_add,image,0.8,,,,孔子燕居像.png,,,
+sound,,0.2,,,,se_m4a.m4a,,,
+talk,character_a,,,,,2500年前の教えなのに \n今でも十分通用するって すごいことよね,,,relaxed
+camera,focus_b,,,,,,,,
+talk,character_b,,,,,本当にそうだよ！ \n論語には まだまだたくさんの \n人生の知恵が詰まってるんだ,,,
+camera,focus_zoom,,,,,,,,
+talk,character_a,,,,,また別の章も 解説してもらいたいわね,,,happy
+talk,character_b,,,,,もちろん！ 次回もお楽しみに,,,happy
+camera,focus_default,,,,,,,,
+media_clear,,,,,,,,,
+media_add,text_0,,,,back_72_y,高評価\nチャンネル登録\nお願いします！,,,
+talk,character_a,,,,,動画が面白かったら 高評価とチャンネル登録お願いします,10.0,みんな大好き素敵な世界,happy

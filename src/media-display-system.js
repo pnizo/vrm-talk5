@@ -329,7 +329,8 @@ export class MediaDisplaySystem {
         mesh.position.copy(this.basePosition);
         mesh.position.x += offsetX;
         mesh.position.y += offsetY;
-        
+        mesh.position.z += 0.02 * this.textCounter; // Slightly in front based on ID to prevent z-fighting
+
         console.log('Final position:', mesh.position.x, mesh.position.y, mesh.position.z);
         console.log('Offset applied - X:', offsetX, 'Y:', offsetY);
         
@@ -461,6 +462,7 @@ export class MediaDisplaySystem {
         
         this._logBlobInfo(imageBlob, 'addImageDisplayFromBlob');
         const extractedOptions = this._extractMediaOptions(options);
+        const { scale, offsetX, offsetY } = extractedOptions;
         
         return new Promise((resolve, reject) => {
             const loader = new THREE.TextureLoader();
@@ -547,6 +549,7 @@ export class MediaDisplaySystem {
         
         this._logFileInfo(videoFile, 'addVideoDisplay');
         const extractedOptions = this._extractMediaOptions(options, true);
+        const { scale, offsetX, offsetY } = extractedOptions;
         
         return new Promise((resolve, reject) => {
             // Create video element
@@ -638,6 +641,7 @@ export class MediaDisplaySystem {
         
         this._logBlobInfo(videoBlob, 'addVideoDisplayFromBlob');
         const extractedOptions = this._extractMediaOptions(options, true);
+        const { scale, offsetX, offsetY } = extractedOptions;
         
         return new Promise((resolve, reject) => {
             // Create video element

@@ -251,3 +251,21 @@ talk,character_a,,,,,こんにちは！,2.0,custom_animation,happy
 ## ライセンス
 
 このプロジェクトはMITライセンスの下で公開されています。
+
+## クレジット
+
+- **音声合成エンジン**: VOICEVOX (https://voicevox.hiroshiba.jp/)
+
+- **サンプルVRM**: Vroid Studio (https://vroid.com/studio)
+
+- **サンプルVRMA**: 
+  - pixiv 様 (Animation credits to pixiv Inc. 's VRoid Project)
+  - 織部呉服 様 (https://booth.pm/ja/items/5876268)
+  - スパッツ 様 (https://booth.pm/ja/items/5917598)
+
+- **サンプル背景画像**:
+  - 青空教室 様 (https://commons.nicovideo.jp/works/nc301161)
+
+- **サンプル音声**:
+  - VOICEVOX:冥鳴ひまり
+  - VOICEVOX:満別花丸
